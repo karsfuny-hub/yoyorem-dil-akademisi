@@ -32,18 +32,6 @@ def guvenli_gemini(api_key, icerik):
     return ""
 
 
-
-def guvenli_gemini(api_key, icerik):
-    client = genai.Client(api_key=api_key)
-    for _ in range(2):
-        for m in MODEL_LISTESI:
-            try:
-                return client.models.generate_content(model=m, contents=icerik).text or ""
-            except Exception:
-                time.sleep(1)
-    return ""
-
-
 kayitlar = kayit_yukle()
 
 
