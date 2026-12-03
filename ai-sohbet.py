@@ -19,9 +19,18 @@ def kayit_yukle():
     return {}
 
 
-def kayit_sakla(veri):
-    with open(KAYIT_DOSYASI, "w", encoding="utf-8") as f:
-        json.dump(veri, f, ensure_ascii=False, indent=2)
+def guvenli_gemini(api_key, icerik):
+    client = genai.Client(api_key=api_key)
+    son_hata = ""
+    for m in MODEL_LISTESI:
+        try:
+            return client.models.generate_content(model=m, contents=icerik).text
+        except Exception as e:
+            son_hata = str(e)
+            time.sleep(1)
+    st.error(f"API Hatası: {son_hata}")
+    return ""
+
 
 
 def guvenli_gemini(api_key, icerik):
