@@ -9,7 +9,7 @@ from google.genai import types
 
 st.set_page_config(page_title="Yoyorem Dil Akademisi", page_icon="🎓")
 KAYIT_DOSYASI = "ogrenci_kayit.json"
-MODEL_LISTESI = ["gemini-2.5-flash", "gemini-2.0-flash"]
+MODEL_LISTESI = ["gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash"]
 
 
 def kayit_yukle():
