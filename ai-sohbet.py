@@ -18,6 +18,11 @@ def kayit_yukle():
             return json.load(f)
     return {}
 
+def kayit_sakla(veri):
+    with open(KAYIT_DOSYASI, "w", encoding="utf-8") as f:
+        json.dump(veri, f, ensure_ascii=False, indent=2)
+    
+
 
 def guvenli_gemini(api_key, icerik):
     client = genai.Client(api_key=api_key)
