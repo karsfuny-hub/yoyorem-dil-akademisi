@@ -792,9 +792,86 @@ elif s.adim == "egitim":
         else:
             st.warning("👈 Mikrofonu kullanmak için sol menüden Gemini API anahtarını gir.")
 
-    else:
-        st.title(f"🗣️ {isim} — Canlı {ad} Sohbet Partneri")
-        st.caption(f"Seviye: {seviye} | Alan: {alan} | Konu: {s.konu}")
+        else:
+        st.title(f"👨‍🏫 {isim} — Birebir {ad} Konuşma & Aksan Öğretmeni")
+        st.caption(f"Seviye: **{seviye}** | Alan: **{alan}** | Konu: **{st.session_state.konu}**")
+        if len(st.session_state.diyalog) == 0:
+            st.session_state.yorum = ""
+            st.session_state.tekrar_cumlesi = ""
+            g_yabanci, g_tr = v["giris"]
+            st.session_state.diyalog.append({"rol": "Öğretmen", "metin": f"{g_yabanci}\n\n🇹🇷 *({g_tr})*"})
+            st.session_state.hedef_ses = g_yabanci
+
+        for m in st.session_state.diyalog:
+            st.chat_message("assistant" if m["rol"] == "Öğretmen" else "user").markdown(f"**{m['rol']}:** {m['metin']}")
+
+        if st.session_state.hedef_ses:
+            ses_cal(st.session_state.hedef_ses, kod, 0.85)
+            st.session_state.hedef_ses = ""
+
+        if st.session_state.get("tekrar_cumlesi"):
+            st.warning(f"🔁 **Öğretmen Tekrar İstiyor — Aşağıdaki doğru halini dinle ve tekrar söyle:**\n\n### `{st.session_state.tekrar_cumlesi}`")
+            if st.button("🔊 Öğretmenin Doğru Telaffuzunu Tekrar Dinle"):
+                ses_cal(st.session_state.tekrar_cumlesi, kod, 0.8)
+
+        if st.session_state.yorum:
+            st.info(st.session_state.yorum)
+
+        if api_key:
+            ses = st.audio_input(f"🎤 {ad} cevap ver veya düzeltmeyi tekrar et:", key=f"sim_{st.session_state.sayac}")
+            if ses is not None:
+                ses_bytes = ses.read()
+                if len(ses_bytes) < 4000 or ses_bytes == st.session_state.get("son_ses"):
+                    st.warning("⚠️ Yeni ve net bir ses kaydı alınamadı, lütfen tekrar mikrofona basın.")
+                    st.stop()
+                st.session_state.son_ses = ses_bytes
+
+                son_soru = st.session_state.diyalog[-1]["metin"].split("\n")[0]
+                beklenen_tekrar = st.session_state.get("tekrar_cumlesi", "")
+
+                if beklenen_tekrar:
+                    talimat = (
+                        f"Sen sabırlı ve titiz bir {ad} aksan öğretmenisin. Öğrenci az önce hata yapmıştı ve şimdi şu doğru cümleyi tekrar etmesi gerekiyordu: '{beklenen_tekrar}'. "
+                        "Ses kaydını dikkatle dinle: Aksanı ve telaffuzu artık anlaşılır ve doğruysa [TAMAM] yaz, hâlâ aksan/kelime hatası varsa [TEKRAR] yaz. "
+                        "Format: DURUM: <[TAMAM] veya [TEKRAR]> | KOC: <Türkçe aksan geri bildirimi> | DOGRU: <{beklenen_tekrar}> | SORU: <Eğer [TAMAM] ise {ad} dilinde yeni devam sorusu, [TEKRAR] ise boş bırak> | CEVIRI: <Yeni sorunun Türkçe çevirisi>"
+                    )
+                else:
+                    talimat = (
+                        f"Sen {isim} ({seviye}) ile '{alan}' alanında '{st.session_state.konu}' konusunda konuşan birebir {ad} öğretmenisin. "
+                        f"Az önce öğrenciye şunu sordun: '{son_soru}'. Öğrencinin sesli cevabını dinle: "
+                        "Eğer aksan hatası, kelime telaffuz bozukluğu veya gramer hatası varsa YENİ SORU SORMA, DURUM kısmına [TEKRAR] yaz ve öğrencinin kurmak istediği cümlenin en doğal/doğru halini DOGRU kısmına yaz ki öğrenci tekrar etsin. "
+                        "Eğer telaffuz ve cümle gayet akıcı ve doğruysa DURUM kısmına [TAMAM] yaz ve sohbeti ilerleten yeni bir soru sor. "
+                        "Format: DURUM: <[TAMAM] veya [TEKRAR]> | KOC: <Türkçe aksan ve gramer analizi> | DOGRU: <Öğrencinin cümlesinin doğru/doğal {ad} hali> | SORU: <Eğer [TAMAM] ise {ad} dilinde yeni soru, [TEKRAR] ise boş bırak> | CEVIRI: <Yeni sorunun Türkçe çevirisi>"
+                    )
+
+                with st.spinner("Öğretmenin aksanını ve cümleni inceliyor..."):
+                    metin = guvenli_gemini(api_key, [types.Part.from_bytes(data=ses_bytes, mime_type="audio/wav"), talimat])
+                    if not metin:
+                        st.warning("⏳ Sunucu yoğun, birkaç saniye bekleyip tekrar deneyin.")
+                        st.stop()
+
+                    durum = metin.split("DURUM:")[1].split("|")[0].strip() if "DURUM:" in metin else "[TAMAM]"
+                    koc = metin.split("KOC:")[1].split("|")[0].strip() if "KOC:" in metin else ""
+                    dogru_hal = metin.split("DOGRU:")[1].split("|")[0].strip() if "DOGRU:" in metin else ""
+                    yeni_soru = metin.split("SORU:")[1].split("|")[0].strip() if "SORU:" in metin else ""
+                    ceviri = metin.split("CEVIRI:")[1].strip() if "CEVIRI:" in metin else ""
+
+                    st.session_state.sayac += 1
+                    if "[TEKRAR]" in durum.upper() and dogru_hal:
+                        st.session_state.tekrar_cumlesi = dogru_hal
+                        st.session_state.diyalog.append({"rol": f"{isim} (Sen)", "metin": "🎤 *(Hatalı telaffuz — düzeltme bekleniyor)*"})
+                        st.session_state.yorum = f"🎯 **Öğretmen Düzeltmesi:** {koc}"
+                        st.session_state.hedef_ses = dogru_hal
+                    else:
+                        st.session_state.tekrar_cumlesi = ""
+                        st.session_state.diyalog.append({"rol": f"{isim} (Sen)", "metin": f"🎤 *({dogru_hal or 'Doğru telaffuz'})*"})
+                        if yeni_soru:
+                            soru_tam = f"{yeni_soru}\n\n🇹🇷 *({ceviri})*" if ceviri else yeni_soru
+                            st.session_state.diyalog.append({"rol": "Öğretmen", "metin": soru_tam})
+                            st.session_state.hedef_ses = yeni_soru
+                        st.session_state.yorum = f"✅ **Harika Aksan!** {koc}"
+                    st.rerun()
+
 
         if not s.diyalog:
             g_yabanci, g_tr = v["giris"]
