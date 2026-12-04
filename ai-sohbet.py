@@ -748,22 +748,22 @@ elif s.adim == "egitim":
 
         if api_key:
             son_soru = son_ogretmen["metin"].split("\n")[0]
-            if tekrar:
+        if tekrar:
                 talimat = (
-                    f"Sen sabırlı ve titiz bir {ad} aksan öğretmenisin. Öğrenci az önce hata yapmıştı ve şimdi şu doğru cümleyi tekrar etmesi gerekiyordu: '{tekrar}'. "
-                    "Ses kaydını dikkatle dinle: Aksanı ve telaffuzu artık anlaşılır ve doğruysa [TAMAM] yaz, hâlâ aksan/kelime hatası varsa [TEKRAR] yaz. "
-                    f"Format: DURUM: <[TAMAM] veya [TEKRAR]> | KOC: <Türkçe aksan geri bildirimi> | DOGRU: <{tekrar}> | "
-                    f"SORU: <Eğer [TAMAM] ise {ad} dilinde yeni devam sorusu, [TEKRAR] ise boş bırak> | CEVIRI: <Yeni sorunun Türkçe çevirisi>"
+                    f"Sen sabırlı, Türkçe de bilen uzman bir {ad} aksan öğretmenisin. Öğrenci az önce hata yapmıştı ve şimdi şu cümleyi tekrar etmesi gerekiyordu: '{tekrar}'. "
+                    "Ses kaydını dikkatle dinle: Aksanı ve telaffuzu artık anlaşılır ve doğruysa DURUM kısmına [TAMAM] yaz, hâlâ aksan/kelime hatası varsa veya öğrenci Türkçe bir şey sorduysa [TEKRAR] yaz. "
+                    f"Format: DURUM: <[TAMAM] veya [TEKRAR]> | KOC: <Öğrenci Türkçe soru sorduysa önce Türkçe cevabını ver, ardından aksan geri bildirimini Türkçe yaz> | DOGRU: <{tekrar}> | SORU: <Eğer [TAMAM] ise {ad} dilinde yeni devam sorusu, [TEKRAR] ise boş bırak> | CEVIRI: <Yeni sorunun Türkçe çevirisi>"
                 )
             else:
                 talimat = (
-                    f"Sen {isim} ({seviye}) ile '{alan}' alanında '{s.konu}' konusunda konuşan birebir {ad} öğretmenisin. "
-                    f"Az önce öğrenciye şunu sordun: '{son_soru}'. Öğrencinin sesli cevabını dinle. "
-                    "Eğer aksan hatası, kelime telaffuz bozukluğu veya gramer hatası varsa YENİ SORU SORMA, DURUM kısmına [TEKRAR] yaz ve öğrencinin kurmak istediği cümlenin en doğal/doğru halini DOGRU kısmına yaz ki öğrenci tekrar etsin. "
-                    "Eğer telaffuz ve cümle gayet akıcı ve doğruysa DURUM kısmına [TAMAM] yaz ve sohbeti ilerleten yeni bir soru sor. "
-                    f"Format: DURUM: <[TAMAM] veya [TEKRAR]> | KOC: <Türkçe aksan ve gramer analizi> | DOGRU: <Öğrencinin cümlesinin doğru/doğal {ad} hali> | "
-                    f"SORU: <Eğer [TAMAM] ise {ad} dilinde yeni soru, [TEKRAR] ise boş bırak> | CEVIRI: <Yeni sorunun Türkçe çevirisi>"
+                    f"Sen {isim} ({seviye}) ile '{alan}' alanında '{s.konu}' konusunda konuşan, Türkçe açıklamalar yapabilen uzman bir {ad} öğretmenisin. "
+                    f"Az önce öğrenciye şunu sordun: '{son_soru}'. Öğrencinin sesli cevabını dinle:\n"
+                    f"1. Eğer öğrenci Türkçe konuştuysa veya Türkçe yardım/kelime sorduysa: DURUM kısmına [TEKRAR] yaz, KOC kısmında Türkçe olarak sorusuna yanıt ver ve söylemek istediği cümlenin doğru {ad} karşılığını DOGRU kısmına yaz ki tekrar etsin.\n"
+                    f"2. Eğer öğrenci {ad} konuştu ama aksan/kelime/gramer hatası yaptıysa: DURUM kısmına [TEKRAR] yaz, KOC kısmında hatasını Türkçe açıkla ve doğru {ad} halini DOGRU kısmına yaz.\n"
+                    f"3. Eğer öğrenci {ad} dilinde akıcı ve doğru cevap verdiyse: DURUM kısmına [TAMAM] yaz ve sohbeti sürdüren yeni bir {ad} sorusu sor.\n"
+                    f"Format: DURUM: <[TAMAM] veya [TEKRAR]> | KOC: <Türkçe açıklama / yardım cevabı> | DOGRU: <Doğru {ad} cümlesi> | SORU: <Eğer [TAMAM] ise {ad} dilinde yeni soru, [TEKRAR] ise boş bırak> | CEVIRI: <Yeni sorunun Türkçe çevirisi>"
                 )
+
             if alan == ALANLAR[1]:
                 talimat += " Yalnızca dil alıştırması yap; tanı, tedavi veya doz önerisi verme."
 
