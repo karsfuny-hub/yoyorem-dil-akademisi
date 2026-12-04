@@ -716,95 +716,56 @@ elif s.adim == "egitim":
             s.tekrar_cumlesi = ""
             s.sohbet_yorum = ""
 
-        for m in s.diyalog:
-            st.chat_message("assistant" if m["rol"] == OGRETMEN else "user").markdown(
-                f"**{m['rol']}:** {m['metin']}"
+            else:
+        st.title(f"👨‍🏫 {isim} — Türkçe Destekli {ad} Özel Ders Öğretmeni")
+        st.caption(f"Seviye: **{seviye}** | Alan: **{alan}** | Konu: **{s.konu}**")
+
+        if len(s.diyalog) == 0:
+            s.sohbet_yorum = ""
+            ilk_mesaj = (
+                f"Merhaba {isim}! Ben senin birebir {ad} öğretmeninin. "
+                f"İstersen Türkçe konuşarak sıfırdan başlayalım, istersen '{alan}' alanında pratik yapalım. "
+                f"İlk adım olarak şunu deneyelim: **{v['giris'][0]}** *(Türkçesi: {v['giris'][1]})*. "
+                f"Hadi mikrofona bas, ister bu cümleyi tekrar et ister Türkçe olarak nereden başlamak istediğini söyle!"
             )
+            s.diyalog.append({"rol": "Öğretmen", "metin": ilk_mesaj, "ses": v["giris"][0]})
+            s.hedef_ses = v["giris"][0]
+
+        for m in s.diyalog:
+            st.chat_message("assistant" if m["rol"] == "Öğretmen" else "user").markdown(f"**{m['rol']}:** {m['metin']}")
 
         if s.hedef_ses:
-            ses_cal(s.hedef_ses, kod, 0.9)
+            ses_cal(s.hedef_ses, kod, 0.85)
             s.hedef_ses = ""
 
-        tekrar = s.get("tekrar_cumlesi", "")
-        son_ogretmen = next(
-            (m for m in reversed(s.diyalog) if m["rol"] == OGRETMEN),
-            s.diyalog[-1],
-        )
-
-        if tekrar:
-            st.warning(
-                "🔁 **Öğretmen Tekrar İstiyor — Aşağıdaki doğru halini dinle ve tekrar söyle:**\n\n"
-                f"### `{tekrar}`"
-            )
-            if st.button("🔊 Öğretmenin Doğru Telaffuzunu Tekrar Dinle"):
-                ses_cal(tekrar, kod, 0.8)
-
-        if s.sohbet_yorum:
-            st.info(s.sohbet_yorum)
-
-        if st.button("🔊 Sohbet Yanıtını Dinle"):
-            okunacak = tekrar or son_ogretmen.get("ses") or son_ogretmen["metin"].split("\n\n", 1)[0]
-            ses_cal(okunacak, kod, 0.9)
-
         if api_key:
-            son_soru = son_ogretmen["metin"].split("\n")[0]
-
-            if tekrar:
+            ses = st.audio_input(f"🎤 Türkçe sor veya {ad} pratik yap:", key=f"sim_{s.sayac}")
+            if ses is not None:
+                gecmis = "\n".join([f"{x['rol']}: {x['metin']}" for x in s.diyalog[-6:]])
                 talimat = (
-                    f"Sen sabırlı, Türkçe de bilen uzman bir {ad} aksan öğretmenisin. Öğrenci az önce hata yapmıştı ve şimdi şu cümleyi tekrar etmesi gerekiyordu: '{tekrar}'. "
-                    "Ses kaydını dikkatle dinle: Aksanı ve telaffuzu artık anlaşılır ve doğruysa DURUM kısmına [TAMAM] yaz, hâlâ aksan/kelime hatası varsa veya öğrenci Türkçe bir şey sorduysa [TEKRAR] yaz. "
-                    f"Format: DURUM: <[TAMAM] veya [TEKRAR]> | KOC: <Öğrenci Türkçe soru sorduysa önce Türkçe cevabını ver, ardından aksan geri bildirimini Türkçe yaz> | DOGRU: <{tekrar}> | SORU: <Eğer [TAMAM] ise {ad} dilinde yeni devam sorusu, [TEKRAR] ise boş bırak> | CEVIRI: <Yeni sorunun Türkçe çevirisi>"
+                    f"Sen {isim} ({seviye}) ile birebir çalışan, samimi ve çok öğretici bir {ad} öğretmenisin. "
+                    f"Çalışma alanı: '{alan}', Konu: '{s.konu}'. Son konuşmalar:\n{gecmis}\n\n"
+                    f"Öğrencinin ses kaydını dinle ve şu kurallara göre hareket et:\n"
+                    f"1. Öğrenci Türkçe konuşursa (örneğin 'bana sıfırdan öğret', 'nereden başlayalım' derse), ona Türkçe olarak sıcak bir şekilde yol göster, dersi adım adım ilerlet ve o konuyla ilgili 1 yeni {ad} cümle öğret.\n"
+                    f"2. Öğrenci {ad} bir cümle söylerse, telaffuzunu kısaca Türkçe değerlendir, varsa aksan ipucu ver ama ASLA aynı soruda takılıp kalma; hemen bir sonraki adıma/yeni kalıba geçerek dersi ilerlet.\n"
+                    f"3. Yanıtını tam olarak şu formatta yaz:\n"
+                    f"CEVAP: <Öğrenciye Türkçe öğretici açıklama + yeni öğrettiğin {ad} cümle ve Türkçe anlamı> | "
+                    f"SES_METNI: <Sadece sesli okunacak kısa {ad} hedef cümlesi>"
                 )
-            else:
-                talimat = (
-                    f"Sen {isim} ({seviye}) ile '{alan}' alanında '{s.konu}' konusunda konuşan, Türkçe açıklamalar yapabilen uzman bir {ad} öğretmenisin. "
-                    f"Az önce öğrenciye şunu sordun: '{son_soru}'. Öğrencinin sesli cevabını dinle:\n"
-                    f"1. Eğer öğrenci Türkçe konuştuysa veya Türkçe yardım/kelime sorduysa: DURUM kısmına [TEKRAR] yaz, KOC kısmında Türkçe olarak sorusuna yanıt ver ve söylemek istediği cümlenin doğru {ad} karşılığını DOGRU kısmına yaz ki tekrar etsin.\n"
-                    f"2. Eğer öğrenci {ad} konuştu ama aksan/kelime/gramer hatası yaptıysa: DURUM kısmına [TEKRAR] yaz, KOC kısmında hatasını Türkçe açıkla ve doğru {ad} halini DOGRU kısmına yaz.\n"
-                    f"3. Eğer öğrenci {ad} dilinde akıcı ve doğru cevap verdiyse: DURUM kısmına [TAMAM] yaz ve sohbeti sürdüren yeni bir {ad} sorusu sor.\n"
-                    f"Format: DURUM: <[TAMAM] veya [TEKRAR]> | KOC: <Türkçe açıklama / yardım cevabı> | DOGRU: <Doğru {ad} cümlesi> | SORU: <Eğer [TAMAM] ise {ad} dilinde yeni soru, [TEKRAR] ise boş bırak> | CEVIRI: <Yeni sorunun Türkçe çevirisi>"
+                metin = sesli_yanit(
+                    f"🎤 Türkçe sor veya {ad} pratik yap:",
+                    "sim",
+                    talimat,
+                    "Öğretmenin dersi hazırlıyor...",
                 )
-
-            if alan == ALANLAR[1]:
-                talimat += " Yalnızca dil alıştırması yap; tanı, tedavi veya doz önerisi verme."
-
-            metin = sesli_yanit(
-                f"🎤 {ad} cevap ver veya düzeltmeyi tekrar et:",
-                "sim",
-                talimat,
-                "Öğretmen aksanını ve cümleni inceliyor...",
-            )
-
-            if metin is not None:
-                durum = parca_al(metin, "DURUM:").upper()
-
-                if not durum:
-                    s.hata = "Sohbet yanıtı okunamadı. Lütfen tekrar dene."
+                if metin is not None:
+                    cevap = parca_al(metin, "CEVAP:") or metin
+                    ses_metni = parca_al(metin, "SES_METNI:")
+                    s.diyalog.append({"rol": f"{isim} (Sen)", "metin": "🎤 *(Sesli mesaj gönderildi)*"})
+                    s.diyalog.append({"rol": "Öğretmen", "metin": cevap, "ses": ses_metni})
+                    if ses_metni:
+                        s.hedef_ses = ses_metni
+                    s.sayac += 1
                     st.rerun()
-
-                koc = parca_al(metin, "KOC:")
-                dogru_hal = parca_al(metin, "DOGRU:")
-                yeni_soru = parca_al(metin, "SORU:")
-                ceviri = parca_al(metin, "CEVIRI:")
-
-                if "[TEKRAR]" in durum and dogru_hal:
-                    s.tekrar_cumlesi = dogru_hal
-                    s.diyalog.append(
-                        {"rol": f"{isim} (Sen)", "metin": "🎤 *(Hatalı telaffuz — düzeltme bekleniyor)*"}
-                    )
-                    s.sohbet_yorum = f"🎯 **Öğretmen Düzeltmesi:** {koc}"
-                    s.hedef_ses = dogru_hal
-                else:
-                    s.tekrar_cumlesi = ""
-                    s.diyalog.append(
-                        {"rol": f"{isim} (Sen)", "metin": f"🎤 *({dogru_hal or 'Doğru telaffuz'})*"}
-                    )
-                    if yeni_soru:
-                        soru_tam = f"{yeni_soru}\n\n🇹🇷 *({ceviri})*" if ceviri else yeni_soru
-                        s.diyalog.append({"rol": OGRETMEN, "metin": soru_tam, "ses": yeni_soru})
-                        s.hedef_ses = yeni_soru
-                    s.sohbet_yorum = f"✅ **Harika Aksan!** {koc}"
-
-                st.rerun()
         else:
-            st.warning("👈 Sohbet için sol menüden Gemini API anahtarını gir.")
+            st.warning("👈 Ders için sol menüden Gemini API anahtarını gir.")
