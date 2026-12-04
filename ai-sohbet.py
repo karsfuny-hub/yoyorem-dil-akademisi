@@ -717,7 +717,7 @@ elif s.adim == "egitim":
             s.sohbet_yorum = ""
 
         else:
-        st.title(f"👨‍🏫 {isim} — Türkçe Destekli {ad} Özel Ders Öğretmeni")
+        st.title(f" 👨‍🏫 {isim} — Türkçe Destekli {ad} Özel Ders Öğretmeni")
         st.caption(f"Seviye: **{seviye}** | Alan: **{alan}** | Konu: **{s.konu}**")
 
         if len(s.diyalog) == 0:
