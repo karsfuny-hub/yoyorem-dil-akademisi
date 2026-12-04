@@ -783,19 +783,19 @@ elif s.adim == "egitim":
                     yeni_soru = parca_al(metin, "SORU:")
                     ceviri = parca_al(metin, "CEVIRI:")
 
-                if "[TEKRAR]" in durum and dogru_hal:
+        if "[TEKRAR]" in durum and dogru_hal:
                     s.tekrar_cumlesi = dogru_hal
                     s.diyalog.append(
                         {"rol": f"{isim} (Sen)", "metin": "🎤 *(Hatalı telaffuz — düzeltme bekleniyor)*"}
                     )
                     s.sohbet_yorum = f"🎯 **Öğretmen Düzeltmesi:** {koc}"
                     s.hedef_ses = dogru_hal
-                else:
+         else:
                     s.tekrar_cumlesi = ""
                     s.diyalog.append(
                         {"rol": f"{isim} (Sen)", "metin": f"🎤 *({dogru_hal or 'Doğru telaffuz'})*"}
                     )
-                    if yeni_soru:
+        if yeni_soru:
                         soru_tam = f"{yeni_soru}\n\n🇹🇷 ({ceviri})" if ceviri else yeni_soru
                         s.diyalog.append({"rol": OGRETMEN, "metin": soru_tam, "ses": yeni_soru})
                         s.hedef_ses = yeni_soru
