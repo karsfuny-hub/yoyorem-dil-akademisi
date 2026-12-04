@@ -764,7 +764,7 @@ elif s.adim == "egitim":
                     f"Format: DURUM: <[TAMAM] veya [TEKRAR]> | KOC: <Türkçe açıklama / yardım cevabı> | DOGRU: <Doğru {ad} cümlesi> | SORU: <Eğer [TAMAM] ise {ad} dilinde yeni soru, [TEKRAR] ise boş bırak> | CEVIRI: <Yeni sorunun Türkçe çevirisi>"
                 )
 
-        if alan == ALANLAR[1]:
+        if      alan == ALANLAR[1]:
                 talimat += " Yalnızca dil alıştırması yap; tanı, tedavi veya doz önerisi verme."
 
                 metin = sesli_yanit(
@@ -773,9 +773,9 @@ elif s.adim == "egitim":
                 talimat,
                 "Öğretmen aksanını ve cümleni inceliyor...",
             )
-          if metin is not None:
+        if      metin is not None:
                 durum = parca_al(metin, "DURUM:").upper()
-                if not durum:
+        if not  durum:
                     s.hata = "Sohbet yanıtı okunamadı. Lütfen tekrar dene."
                     st.rerun()
                 koc = parca_al(metin, "KOC:")
