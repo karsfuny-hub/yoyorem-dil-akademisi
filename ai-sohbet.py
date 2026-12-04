@@ -767,7 +767,7 @@ elif s.adim == "egitim":
         if alan == ALANLAR[1]:
                 talimat += " Yalnızca dil alıştırması yap; tanı, tedavi veya doz önerisi verme."
 
-            metin = sesli_yanit(
+                metin = sesli_yanit(
                 f"🎤 {ad} cevap ver veya düzeltmeyi tekrar et:",
                 "sim",
                 talimat,
