@@ -355,34 +355,20 @@ def parca_al(metin, etiket):
     return metin.partition(etiket)[2].partition("|")[0].strip(" *<>`\t\r\n")
 
 
-def ai_dersler_uret(api_key, ad, seviye, alan, adet=8):
+def ai_dersler_uret(api_key, ad, seviye, alan, adet=20):
     istek = (
-        f"Sen uzman bir {ad} eğitmenisin. '{alan}' alanında, {seviye} seviyesinde "
-        f"{adet} gerçekçi cümle üret. Her cümleyi ayrı satıra şu biçimde yaz: "
-        "CUMLE: hedef dildeki cümle | TR: Türkçe çeviri [Kelimeler: k1=a1, k2=a2, k3=a3]. "
-        "Başlık, numara veya başka açıklama ekleme."
+        f"Sen uzman bir {ad} eğitmenisin. '{alan}' alanında, {seviye} seviyesinde {adet} adet gerçekçi cümle üret. "
+        f"Format (tam olarak {adet} satır): CUMLE: <{ad} cümle> | TR: <Türkçe çeviri + [Kelimeler: k1=a1, k2=a2]>"
     )
-    if alan == ALANLAR[1]:
-        istek += " Yalnızca dil alıştırması yap; tanı, tedavi veya doz önerisi verme."
-
-    yanit, hata = guvenli_gemini(api_key, istek)
-    if hata:
-        raise RuntimeError(hata)
-
+    yanit = guvenli_gemini(api_key, istek)
     sonuc = []
     for satir in yanit.splitlines():
-        sol, ayirac, sag = satir.partition("|")
-        cumle = parca_al(sol, "CUMLE:")
-        ceviri = parca_al(sag, "TR:")
-
-        if ayirac and cumle and ceviri:
-            sonuc.append((cumle, ceviri))
-
-    if not sonuc:
-        raise RuntimeError("Gemini geçerli bir ders cümlesi döndürmedi. Tekrar dene.")
-
-    return sonuc[:adet]
-
+        if "CUMLE:" in satir and "TR:" in satir:
+            c = satir.split("CUMLE:")[1].split("|")[0].strip()
+            t = satir.split("TR:")[1].strip()
+            if c and t:
+                sonuc.append((c, t))
+    return sonuc
 
 def kayitli_dersleri_al(liste_kodu):
     kayit = kayitlar.get(f"{s.isim}_{s.dil}", {})
@@ -448,30 +434,99 @@ def sohbeti_sifirla():
 if s.isim and s.adim == "egitim":
     st.sidebar.success(f"👤 **{s.isim}**\n\n🌐 {s.dil} | Seviye: **{s.seviye}**")
 
-    yeni_mod = st.sidebar.radio(
-        "🎯 Çalışma Modu:",
-        [TELAFFUZ_MODU, SOHBET_MODU],
-        index=int(s.mod == SOHBET_MODU),
-        key="mod_secimi",
-    )
-    if yeni_mod != s.mod:
-        s.mod = yeni_mod
-        s.tr_ses = ""
-        s.sayac += 1
+        if st.session_state.mod == "🎯 Akıcı Telaffuz Koçu":
+        hafiza_anahtari = f"ai_liste20_{ad}_{seviye}_{alan}"
+        if hafiza_anahtari in st.session_state:
+            liste = st.session_state[hafiza_anahtari]
+        else:
+            if not api_key:
+                st.warning("👈 Sol menüden (`>>`) API anahtarını yapıştır.")
+                st.stop()
+            with st.spinner(f"{seviye} seviyesi 20 aşamalı müfredat hazırlanıyor..."):
+                temel = v["dersler"].get(seviye, []) if alan == "🌍 Genel Hayat & Sosyal Sohbet" else []
+                eksik = max(0, 20 - len(temel))
+                ek_dersler = ai_dersler_uret(api_key, ad, seviye, alan, adet=eksik) if eksik > 0 else []
+                liste = (temel + ek_dersler)[:20]
+            st.session_state[hafiza_anahtari] = liste
 
-    yeni_alan = st.sidebar.selectbox(
-        "📚 Uzmanlık / Meslek Alanı:",
-        ALANLAR,
-        index=ALANLAR.index(s.alan) if s.alan in ALANLAR else 0,
-        key="alan_secimi",
-    )
-    if yeni_alan != s.alan:
-        s.alan = yeni_alan
-        s.ders = 1
-        s.yorum = ""
-        s.tr_ses = ""
-        s.sayac += 1
-        sohbeti_sifirla()
+        if st.session_state.ders > len(liste):
+            st.session_state.ders = 1
+
+        ham_c, ham_tr = liste[st.session_state.ders - 1]
+        cumle, anlam = ham_c.replace("{isim}", isim), ham_tr.replace("{isim}", isim)
+        sadece_tr = anlam.split("[Kelimeler:")[0].strip()
+
+        # AŞAMA BELİRLEME (1-10: Telaffuz | 11-19: Sözlü Çeviri | 20: Kur Bitirme Finali)
+        if st.session_state.ders <= 10:
+            asama_adi = "📖 1. Aşama: Telaffuz & Okuma Pratiği"
+            st.title(f"🎯 {isim} — {ad} ({seviye}) Ders {st.session_state.ders}/20")
+            st.caption(f"{asama_adi} | Alan: **{alan}**")
+            st.info(f"### `{cumle}`\n\n🇹🇷 **Türkçe Anlamı:** *{anlam}*")
+            b1, b2 = st.columns(2)
+            if b1.button("🔊 Doğal Hızda Dinle"):
+                ses_cal(cumle, kod, 0.9)
+            if b2.button("🐢 Yavaş Dinle"):
+                ses_cal(cumle, kod, 0.6)
+        elif st.session_state.ders < 20:
+            asama_adi = "🧠 2. Aşama: Ezbersiz Sözlü Çeviri Sınavı"
+            st.title(f"🧠 {isim} — {ad} ({seviye}) Ders {st.session_state.ders}/20")
+            st.caption(f"{asama_adi} | Alan: **{alan}**")
+            st.warning(f"Aşağıdaki Türkçe cümleyi **ekranda metin görmeden {ad} diline çevirip** mikrofona söyle:\n\n### 🇹🇷 \"{sadece_tr}\"")
+        else:
+            asama_adi = "🏆 3. Aşama: KUR BİTİRME FİNAL SINAVI"
+            st.title(f"🏆 {isim} — {ad} ({seviye}) Kur Bitirme Finali (20/20)")
+            st.error(f"**Üst Kura Geçiş Sınavı:** Bu cümleyi hem doğru gramerle **{ad}** diline çevir hem de akıcı bir aksanla oku:\n\n### 🇹🇷 \"{sadece_tr}\"")
+
+        if st.session_state.yorum:
+            st.markdown(st.session_state.yorum)
+
+        if api_key:
+            ses = st.audio_input("🎤 Mikrofona bas ve cevabını sesli söyle:", key=f"mic_{st.session_state.sayac}")
+            if ses is not None:
+                ses_bytes = ses.read()
+                if len(ses_bytes) < 4000 or ses_bytes == st.session_state.get("son_ses"):
+                    st.warning("⚠️ Yeni ve net bir ses kaydı alınamadı, lütfen tekrar mikrofona basın.")
+                    st.stop()
+                st.session_state.son_ses = ses_bytes
+
+                if st.session_state.ders <= 10:
+                    talimat = f"Sen çok dikkatli bir {ad} telaffuz öğretmenisin. Hedef cümle: '{cumle}'. Ses kaydını dinle: Tüm kelimeler doğru ve akıcıysa [GECTI], tek bir hata bile varsa [GECEMEZ] yaz. Format: EKRAN: <Türkçe detaylı analiz>"
+                elif st.session_state.ders < 20:
+                    talimat = f"Sen {ad} sözlü çeviri sınavı uzmanısın. Türkçe cümle: '{sadece_tr}' (Örnek doğru çeviri: '{cumle}'). Öğrenci yabancı metni görmeden aklından çevirip sesli söyledi. Anlam ve gramer {seviye} seviyesine uygunsa [GECTI], yanlış/eksikse [GECEMEZ] yaz ve doğru çeviriyi göster. Format: EKRAN: <Türkçe değerlendirme>"
+                else:
+                    talimat = f"Sen tavizsiz bir {ad} Kur Bitirme Final Jürisisin! Türkçe cümle: '{sadece_tr}' (Beklenen: '{cumle}'). Bu sınavı geçen öğrenci bir üst kura yükselecek. Sadece gerçekten hatasız, akıcı ve grameri doğru bir çeviri yapıldıysa [GECTI] yaz, en ufak eksikte [GECEMEZ] yaz. Format: EKRAN: <Jüri puanı ve Türkçe detaylı değerlendirme>"
+
+                with st.spinner("Cevabın değerlendiriliyor..."):
+                    metin = guvenli_gemini(api_key, [types.Part.from_bytes(data=ses_bytes, mime_type="audio/wav"), talimat])
+                    if not metin:
+                        st.warning("⏳ Sunucu yoğun, birkaç saniye bekleyip tekrar deneyin.")
+                        st.stop()
+                    ekran_temiz = metin.split("EKRAN:")[1].strip() if "EKRAN:" in metin else metin
+                    ekran_temiz = ekran_temiz.replace("[GECTI]", "").replace("[GECEMEZ]", "").strip()
+                    st.session_state.sayac += 1
+
+                    if "[GECTI]" in metin.upper():
+                        if st.session_state.ders < 20:
+                            st.session_state.ders += 1
+                            st.session_state.yorum = f"✅ **Başarılı! Ders {st.session_state.ders}/20 açıldı.**\n\n{ekran_temiz}"
+                        elif st.session_state.seviye == "A1":
+                            st.session_state.seviye, st.session_state.ders = "A2", 1
+                            st.session_state.yorum = f"🏆 **TEBRİKLER! A1 Kur Bitirme Sınavını Geçtin ve A2 Kuruna Yükseldin!**\n\n{ekran_temiz}"
+                        elif st.session_state.seviye == "A2":
+                            st.session_state.seviye, st.session_state.ders = "B1", 1
+                            st.session_state.yorum = f"🏆 **TEBRİKLER! A2 Kur Bitirme Sınavını Geçtin ve B1 Kuruna Yükseldin!**\n\n{ekran_temiz}"
+                        elif st.session_state.seviye == "B1":
+                            st.session_state.seviye, st.session_state.ders = "B2", 1
+                            st.session_state.yorum = f"🚀 **MUHTEŞEM! B1 Kur Bitirme Sınavını Geçtin ve B2 İleri Kuruna Yükseldin!**\n\n{ekran_temiz}"
+                        else:
+                            st.session_state.seviye, st.session_state.ders = "C1", 1
+                            st.session_state.yorum = f"👑 **C1 (Ustalık Kuru) — Yeni 20 Aşamalı Müfredat Başladı!**\n\n{ekran_temiz}"
+                        ilerlemeyi_kaydet()
+                    else:
+                        st.session_state.yorum = f"⛔ **Henüz Geçemedin — Tekrar Dene:**\n\n{ekran_temiz}"
+                    st.rerun()
+        else:
+            st.warning("👈 Sol menüden (`>>`) API anahtarını yapıştır.")
 
     if s.mod == SOHBET_MODU:
         yeni_konu = st.sidebar.selectbox(
