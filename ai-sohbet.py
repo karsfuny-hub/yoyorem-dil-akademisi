@@ -716,7 +716,7 @@ elif s.adim == "egitim":
             s.tekrar_cumlesi = ""
             s.sohbet_yorum = ""
 
-            else:
+        else:
         st.title(f"👨‍🏫 {isim} — Türkçe Destekli {ad} Özel Ders Öğretmeni")
         st.caption(f"Seviye: **{seviye}** | Alan: **{alan}** | Konu: **{s.konu}**")
 
