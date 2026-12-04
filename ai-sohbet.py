@@ -778,10 +778,10 @@ elif s.adim == "egitim":
         if not  durum:
                     s.hata = "Sohbet yanıtı okunamadı. Lütfen tekrar dene."
                     st.rerun()
-                koc = parca_al(metin, "KOC:")
-                dogru_hal = parca_al(metin, "DOGRU:")
-                yeni_soru = parca_al(metin, "SORU:")
-                ceviri = parca_al(metin, "CEVIRI:")
+                    koc = parca_al(metin, "KOC:")
+                    dogru_hal = parca_al(metin, "DOGRU:")
+                    yeni_soru = parca_al(metin, "SORU:")
+                    ceviri = parca_al(metin, "CEVIRI:")
 
                 if "[TEKRAR]" in durum and dogru_hal:
                     s.tekrar_cumlesi = dogru_hal
