@@ -434,7 +434,7 @@ def sohbeti_sifirla():
 if s.isim and s.adim == "egitim":
     st.sidebar.success(f"👤 **{s.isim}**\n\n🌐 {s.dil} | Seviye: **{s.seviye}**")
 
-        if st.session_state.mod == "🎯 Akıcı Telaffuz Koçu":
+if st.session_state.mod == "🎯 Akıcı Telaffuz Koçu":
         hafiza_anahtari = f"ai_liste20_{ad}_{seviye}_{alan}"
         if hafiza_anahtari in st.session_state:
             liste = st.session_state[hafiza_anahtari]
