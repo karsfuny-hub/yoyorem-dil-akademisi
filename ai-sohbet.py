@@ -279,33 +279,14 @@ DIL_VERI = {
     },
 }
 
-
 def ses_cal(metin, kod, hiz=0.9):
-    temiz = " ".join(metin.replace("*", "").replace("#", "").replace("`", "").split())
+    temiz = metin.replace("*", "").replace("#", "").replace("`", "").split("\n")[0].strip()
     if not temiz:
         return
-
-    try:
-        with io.BytesIO() as ses_buf:
-            gTTS(
-                text=temiz,
-                lang=kod.split("-")[0],
-                slow=(hiz < 0.7),
-                timeout=8,
-            ).write_to_fp(ses_buf)
-            ses_verisi = ses_buf.getvalue()
-
-        if not ses_verisi:
-            raise ValueError("Ses verisi boş.")
-    except Exception:
-        st.caption("MP3 oluşturulamadı. Tarayıcı sesini deneyebilirsin.")
-        tarayicidan_dinlet(
-            temiz, kod, (("🔊 Tarayıcı Sesiyle Dinle", hiz, "#1565c0"),)
-        )
-        return
-
-    st.audio(ses_verisi, format="audio/mpeg", autoplay=True)
-
+    dil_kisa = kod.split("-")[0]
+    ses_buf = io.BytesIO()
+    gTTS(text=temiz, lang=dil_kisa, slow=(hiz < 0.7)).write_to_fp(ses_buf)
+    st.audio(ses_buf.getvalue(), format="audio/mp3", autoplay=False)
 
 def tarayicidan_dinlet(metin, kod, dugmeler):
     veri = json.dumps(
