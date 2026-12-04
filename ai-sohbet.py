@@ -286,7 +286,9 @@ def ses_cal(metin, kod, hiz=0.9):
     dil_kisa = kod.split("-")[0]
     ses_buf = io.BytesIO()
     gTTS(text=temiz, lang=dil_kisa, slow=(hiz < 0.7)).write_to_fp(ses_buf)
-    st.audio(ses_buf.getvalue(), format="audio/mp3", autoplay=False)
+    cihaz = st.context.headers.get("User-Agent", "").lower()
+    iphone_mu = ("iphone" in cihaz) or ("ipad" in cihaz)
+    st.audio(ses_buf.getvalue(), format="audio/mp3", autoplay=(not iphone_mu))
 
 def tarayicidan_dinlet(metin, kod, dugmeler):
     veri = json.dumps(
