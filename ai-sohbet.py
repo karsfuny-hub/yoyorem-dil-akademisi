@@ -773,7 +773,7 @@ elif s.adim == "egitim":
                 talimat,
                 "Öğretmen aksanını ve cümleni inceliyor...",
             )
-            if metin is not None:
+        if metin is not None:
                 durum = parca_al(metin, "DURUM:").upper()
                 if not durum:
                     s.hata = "Sohbet yanıtı okunamadı. Lütfen tekrar dene."
