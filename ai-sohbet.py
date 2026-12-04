@@ -1,3 +1,5 @@
+import io
+from gtts import gTTS
 import json
 import os
 import time
@@ -105,8 +107,14 @@ DIL_VERI = {
 
 
 def ses_cal(metin, kod, hiz=0.9):
-    t = json.dumps(metin, ensure_ascii=False)
-    components.html(f'<script>window.speechSynthesis.cancel();const u=new SpeechSynthesisUtterance({t});u.lang="{kod}";u.rate={hiz};window.speechSynthesis.speak(u);</script>', height=0)
+    temiz = metin.replace("*", "").replace("#", "").replace("`", "").split("\n")[0].strip()
+    if not temiz:
+        return
+    dil_kisa = kod.split("-")[0]
+    ses_buf = io.BytesIO()
+    gTTS(text=temiz, lang=dil_kisa, slow=(hiz < 0.7)).write_to_fp(ses_buf)
+    st.audio(ses_buf.getvalue(), format="audio/mp3", autoplay=True)
+
 
 
 def ilerlemeyi_kaydet():
