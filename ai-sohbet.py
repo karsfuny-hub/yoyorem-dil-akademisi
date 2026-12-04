@@ -205,9 +205,20 @@ elif st.session_state.adim == "test":
     if api_key:
         ses = st.audio_input("🎤 Mikrofona bas ve test cümlesini oku:", key=f"test_{st.session_state.sayac}")
         if ses is not None:
-            talimat = f"Sen {ad} dil sınavı uzmanısın. Öğrenci '{test_c}' cümlesini okudu. Akıcı ve hatasızsa [B1], orta düzeyse [A2], çok zorlandıysa veya yanlışsa [A1] yaz ve Türkçe kısa gerekçe sun."
+            ses_bytes = ses.read()
+            if len(ses_bytes) < 5000:
+                st.warning("⚠️ Ses kaydı çok kısa veya boş geldi. Lütfen mikrofona basıp cümleyi net bir şekilde oku.")
+                st.stop()
+            talimat = (
+                f"Sen çok sıkı ve tavizsiz bir {ad} dil sınavı uzmanısın. Öğrenci '{test_c}' cümlesini okumalıydı. "
+                "Ses kaydını dikkatle dinle: Eğer ses kaydı boşsa, sadece gürültü varsa, Türkçe konuşulduysa veya kelimeler eksik/yanlış telaffuz edildiyse KESİNLİKLE [A1] yaz! "
+                "Orta düzeyde ama küçük telaffuz hatalarıyla okuduysa [A2] yaz. "
+                "Sadece tüm kelimeleri kusursuz, eksiksiz ve akıcı bir aksanla okuduysa [B1] yaz. "
+                "Cevabında öğrencinin ses kaydında tam olarak ne duyduğunu Türkçe olarak belirt."
+            )
             with st.spinner("Seviyen analiz ediliyor..."):
-                metin = guvenli_gemini(api_key, [types.Part.from_bytes(data=ses.read(), mime_type="audio/wav"), talimat])
+                metin = guvenli_gemini(api_key, [types.Part.from_bytes(data=ses_bytes, mime_type="audio/wav"), talimat])
+
             if not metin:
                 st.warning("⏳ Sunucu şu an yoğun, birkaç saniye bekleyip tekrar deneyin.")
                 st.stop()
