@@ -790,7 +790,7 @@ elif s.adim == "egitim":
                     )
                     s.sohbet_yorum = f"🎯 **Öğretmen Düzeltmesi:** {koc}"
                     s.hedef_ses = dogru_hal
-         else:
+           else:
                     s.tekrar_cumlesi = ""
                     s.diyalog.append(
                         {"rol": f"{isim} (Sen)", "metin": f"🎤 *({dogru_hal or 'Doğru telaffuz'})*"}
