@@ -8,8 +8,8 @@ from google import genai
 from google.genai import errors, types
 from gtts import gTTS
 
-
 st.set_page_config(page_title="Yoyorem Dil Akademisi", page_icon="🎓")
+
 KAYIT_DOSYASI = "ogrenci_kayit.json"
 YEREL_KAYIT = False  # Eski JSON kayıtlarını kullanmak için yalnızca kendi bilgisayarında True yap.
 MODEL_LISTESI = ["gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash"]
@@ -92,6 +92,7 @@ def guvenli_gemini(api_key, icerik):
 
 kayitlar = kayit_yukle()
 s = st.session_state
+
 TELAFFUZ_MODU = "🎯 Akıcı Telaffuz Koçu"
 SOHBET_MODU = "🗣️ Canlı Karşılıklı Sohbet"
 GENEL_ALAN = "🌍 Genel Hayat & Sosyal Sohbet"
@@ -131,6 +132,7 @@ KONULAR = [
     "🍽️ Restoran & Alışveriş",
     "🎯 Serbest Konuşma (Her Konuda)",
 ]
+
 ALANLAR = [
     GENEL_ALAN,
     "💊 Eczane & Sağlık Danışmanlığı",
@@ -480,7 +482,6 @@ if s.adim == "giris":
         diller,
         index=diller.index(s.dil) if s.dil in diller else 0,
     )
-
     if isim_in.strip():
         temiz_isim = isim_in.strip().capitalize()
         k = kayitlar.get(f"{temiz_isim}_{dil_in}")
@@ -596,13 +597,11 @@ elif s.adim == "egitim":
                 st.stop()
             s[hafiza_anahtari] = liste
             uretildi = True
-
         if type(s.ders) is not int or not 1 <= s.ders <= len(liste):
             s.ders = 1
         if uretildi and not ilerlemeyi_kaydet(seviye, s.ders, liste_kodu=liste_kodu, liste=liste):
             st.warning(s.hata)
             s.hata = ""
-
         toplam = len(liste)
         ham_c, ham_tr = liste[s.ders - 1]
         cumle = ham_c.replace("{isim}", isim)
@@ -703,6 +702,7 @@ elif s.adim == "egitim":
     else:
         st.title(f"👨‍🏫 {isim} — Birebir {ad} Konuşma & Aksan Öğretmeni")
         st.caption(f"Seviye: **{seviye}** | Alan: **{alan}** | Konu: **{s.konu}**")
+
         if not s.diyalog:
             g_yabanci, g_tr = v["giris"]
             s.diyalog.append(
@@ -748,13 +748,14 @@ elif s.adim == "egitim":
 
         if api_key:
             son_soru = son_ogretmen["metin"].split("\n")[0]
-        if tekrar:
+
+            if tekrar:
                 talimat = (
                     f"Sen sabırlı, Türkçe de bilen uzman bir {ad} aksan öğretmenisin. Öğrenci az önce hata yapmıştı ve şimdi şu cümleyi tekrar etmesi gerekiyordu: '{tekrar}'. "
                     "Ses kaydını dikkatle dinle: Aksanı ve telaffuzu artık anlaşılır ve doğruysa DURUM kısmına [TAMAM] yaz, hâlâ aksan/kelime hatası varsa veya öğrenci Türkçe bir şey sorduysa [TEKRAR] yaz. "
                     f"Format: DURUM: <[TAMAM] veya [TEKRAR]> | KOC: <Öğrenci Türkçe soru sorduysa önce Türkçe cevabını ver, ardından aksan geri bildirimini Türkçe yaz> | DOGRU: <{tekrar}> | SORU: <Eğer [TAMAM] ise {ad} dilinde yeni devam sorusu, [TEKRAR] ise boş bırak> | CEVIRI: <Yeni sorunun Türkçe çevirisi>"
                 )
-        else:
+            else:
                 talimat = (
                     f"Sen {isim} ({seviye}) ile '{alan}' alanında '{s.konu}' konusunda konuşan, Türkçe açıklamalar yapabilen uzman bir {ad} öğretmenisin. "
                     f"Az önce öğrenciye şunu sordun: '{son_soru}'. Öğrencinin sesli cevabını dinle:\n"
@@ -764,26 +765,29 @@ elif s.adim == "egitim":
                     f"Format: DURUM: <[TAMAM] veya [TEKRAR]> | KOC: <Türkçe açıklama / yardım cevabı> | DOGRU: <Doğru {ad} cümlesi> | SORU: <Eğer [TAMAM] ise {ad} dilinde yeni soru, [TEKRAR] ise boş bırak> | CEVIRI: <Yeni sorunun Türkçe çevirisi>"
                 )
 
-        if      alan == ALANLAR[1]:
+            if alan == ALANLAR[1]:
                 talimat += " Yalnızca dil alıştırması yap; tanı, tedavi veya doz önerisi verme."
 
-                metin = sesli_yanit(
+            metin = sesli_yanit(
                 f"🎤 {ad} cevap ver veya düzeltmeyi tekrar et:",
                 "sim",
                 talimat,
                 "Öğretmen aksanını ve cümleni inceliyor...",
             )
-        if      metin is not None:
+
+            if metin is not None:
                 durum = parca_al(metin, "DURUM:").upper()
-        if not  durum:
+
+                if not durum:
                     s.hata = "Sohbet yanıtı okunamadı. Lütfen tekrar dene."
                     st.rerun()
-                    koc = parca_al(metin, "KOC:")
-                    dogru_hal = parca_al(metin, "DOGRU:")
-                    yeni_soru = parca_al(metin, "SORU:")
-                    ceviri = parca_al(metin, "CEVIRI:")
 
-                        if "[TEKRAR]" in durum and dogru_hal:
+                koc = parca_al(metin, "KOC:")
+                dogru_hal = parca_al(metin, "DOGRU:")
+                yeni_soru = parca_al(metin, "SORU:")
+                ceviri = parca_al(metin, "CEVIRI:")
+
+                if "[TEKRAR]" in durum and dogru_hal:
                     s.tekrar_cumlesi = dogru_hal
                     s.diyalog.append(
                         {"rol": f"{isim} (Sen)", "metin": "🎤 *(Hatalı telaffuz — düzeltme bekleniyor)*"}
@@ -800,6 +804,7 @@ elif s.adim == "egitim":
                         s.diyalog.append({"rol": OGRETMEN, "metin": soru_tam, "ses": yeni_soru})
                         s.hedef_ses = yeni_soru
                     s.sohbet_yorum = f"✅ **Harika Aksan!** {koc}"
+
                 st.rerun()
         else:
             st.warning("👈 Sohbet için sol menüden Gemini API anahtarını gir.")
