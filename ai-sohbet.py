@@ -754,7 +754,7 @@ elif s.adim == "egitim":
                     "Ses kaydını dikkatle dinle: Aksanı ve telaffuzu artık anlaşılır ve doğruysa DURUM kısmına [TAMAM] yaz, hâlâ aksan/kelime hatası varsa veya öğrenci Türkçe bir şey sorduysa [TEKRAR] yaz. "
                     f"Format: DURUM: <[TAMAM] veya [TEKRAR]> | KOC: <Öğrenci Türkçe soru sorduysa önce Türkçe cevabını ver, ardından aksan geri bildirimini Türkçe yaz> | DOGRU: <{tekrar}> | SORU: <Eğer [TAMAM] ise {ad} dilinde yeni devam sorusu, [TEKRAR] ise boş bırak> | CEVIRI: <Yeni sorunun Türkçe çevirisi>"
                 )
-              else:
+               else:
                 talimat = (
                     f"Sen {isim} ({seviye}) ile '{alan}' alanında '{s.konu}' konusunda konuşan, Türkçe açıklamalar yapabilen uzman bir {ad} öğretmenisin. "
                     f"Az önce öğrenciye şunu sordun: '{son_soru}'. Öğrencinin sesli cevabını dinle:\n"
