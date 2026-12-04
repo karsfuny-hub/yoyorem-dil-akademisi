@@ -1,371 +1,829 @@
 import io
-from gtts import gTTS
 import json
 import os
-import time
+import tempfile
+
 import streamlit as st
 import streamlit.components.v1 as components
 from google import genai
-from google.genai import types
+from google.genai import errors, types
+from gtts import gTTS
 
 
 st.set_page_config(page_title="Yoyorem Dil Akademisi", page_icon="🎓")
+
 KAYIT_DOSYASI = "ogrenci_kayit.json"
+YEREL_KAYIT = False  # Eski JSON kayıtlarını kullanmak için yalnızca kendi bilgisayarında True yap.
 MODEL_LISTESI = ["gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash"]
 
 
 def kayit_yukle():
-    if os.path.exists(KAYIT_DOSYASI):
+    if not YEREL_KAYIT:
+        return st.session_state.get("oturum_kayitlari", {})
+
+    try:
         with open(KAYIT_DOSYASI, "r", encoding="utf-8") as f:
-            return json.load(f)
-    return {}
+            veri = json.load(f)
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError):
+        st.error(f"`{KAYIT_DOSYASI}` okunamadı. Dosyayı yedekleyip kontrol et.")
+        st.stop()
+
+    if not isinstance(veri, dict):
+        st.error(f"`{KAYIT_DOSYASI}` beklenen kayıt biçiminde değil.")
+        st.stop()
+
+    return veri
+
 
 def kayit_sakla(veri):
-    with open(KAYIT_DOSYASI, "w", encoding="utf-8") as f:
-        json.dump(veri, f, ensure_ascii=False, indent=2)
-    
+    if not YEREL_KAYIT:
+        st.session_state.oturum_kayitlari = veri
+        return
+
+    gecici_dosya = None
+    dizin = os.path.dirname(os.path.abspath(KAYIT_DOSYASI))
+
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=dizin, delete=False
+        ) as f:
+            gecici_dosya = f.name
+            json.dump(veri, f, ensure_ascii=False, indent=2)
+
+        os.replace(gecici_dosya, KAYIT_DOSYASI)
+        gecici_dosya = None
+    finally:
+        if gecici_dosya is not None:
+            try:
+                os.remove(gecici_dosya)
+            except OSError:
+                pass
 
 
 def guvenli_gemini(api_key, icerik):
-    client = genai.Client(api_key=api_key)
-    son_hata = ""
-    for m in MODEL_LISTESI:
-        try:
-            return client.models.generate_content(model=m, contents=icerik).text
-        except Exception as e:
-            son_hata = str(e)
-            time.sleep(1)
-    st.error(f"API Hatası: {son_hata}")
-    return ""
+    son_hata = "Kullanılabilir model bulunamadı. MODEL_LISTESI'ni kontrol et."
+
+    try:
+        with genai.Client(
+            api_key=api_key,
+            http_options=types.HttpOptions(timeout=35_000),
+        ) as client:
+            for model in MODEL_LISTESI:
+                try:
+                    yanit = client.models.generate_content(
+                        model=model, contents=icerik
+                    )
+                    metin = (yanit.text or "").strip()
+                except errors.APIError as hata:
+                    kod = hata.code
+
+                    if kod == 404:
+                        continue
+
+                    if kod in (500, 502, 503, 504):
+                        son_hata = "Gemini şu anda yanıt veremiyor. Daha sonra tekrar dene."
+                        continue
+
+                    mesajlar = {
+                        400: "Gemini isteği kabul etmedi. API anahtarını ve modelin ses desteğini kontrol et.",
+                        401: "Gemini API anahtarı doğrulanamadı.",
+                        403: "Bu API anahtarının isteğe erişim izni yok.",
+                        429: "Gemini kullanım kotasına veya istek sınırına ulaşıldı.",
+                    }
+                    return "", mesajlar.get(kod, f"Gemini isteği başarısız oldu (kod: {kod}).")
+
+                if metin:
+                    return metin, ""
+
+                return "", "Gemini boş yanıt döndürdü. Lütfen tekrar dene."
+
+    except Exception:
+        return "", "Gemini isteği tamamlanamadı. Bağlantını ve paket kurulumunu kontrol et."
+
+    return "", son_hata
 
 
 kayitlar = kayit_yukle()
+s = st.session_state
 
+TELAFFUZ_MODU = "🎯 Akıcı Telaffuz Koçu"
+SOHBET_MODU = "🗣️ Canlı Karşılıklı Sohbet"
+GENEL_ALAN = "🌍 Genel Hayat & Sosyal Sohbet"
+SEVIYE_SIRASI = ("A1", "A2", "B1", "B2", "C1")
 
-for k, v in [("adim", "giris"), ("isim", ""), ("dil", "🇩🇪 Almanca"), ("seviye", "A1"), ("ders", 1), ("mod", "🎯 Akıcı Telaffuz Koçu"), ("alan", "🌍 Genel Hayat & Sosyal Sohbet"), ("konu", "☕ Günlük Hayat & Sosyal Sohbet"), ("yorum", ""), ("tr_ses", ""), ("hedef_ses", ""), ("sayac", 0), ("diyalog", [])]:
-    if k not in st.session_state:
-        st.session_state[k] = v
+for k, v in [
+    ("adim", "giris"),
+    ("isim", ""),
+    ("dil", "🇩🇪 Almanca"),
+    ("seviye", "A1"),
+    ("ders", 1),
+    ("mod", TELAFFUZ_MODU),
+    ("alan", GENEL_ALAN),
+    ("konu", "☕ Günlük Hayat & Sosyal Sohbet"),
+    ("yorum", ""),
+    ("tr_ses", ""),
+    ("hedef_ses", ""),
+    ("sayac", 0),
+    ("diyalog", []),
+    ("sohbet_yorum", ""),
+    ("hata", ""),
+]:
+    if k not in s:
+        s[k] = v
 
+api_key = st.sidebar.text_input("🔑 Gemini API Anahtarı:", type="password").strip()
+st.sidebar.caption("gTTS ile seslendirilen metin Google’a gönderilir.")
 
-api_key = st.sidebar.text_input("🔑 Gemini API Anahtarı:", type="password")
-KONULAR = ["☕ Günlük Hayat & Sosyal Sohbet", "💼 İş Dünyası & Kariyer", "✈️ Seyahat & Kültür", "🍽️ Restoran & Alışveriş", "🎯 Serbest Konuşma (Her Konuda)"]
-ALANLAR = ["🌍 Genel Hayat & Sosyal Sohbet", "💊 Eczane & Sağlık Danışmanlığı", "🏨 Turizm & Otelcilik", "💼 İş Dünyası & Ticaret"]
+KONULAR = [
+    "☕ Günlük Hayat & Sosyal Sohbet",
+    "💼 İş Dünyası & Kariyer",
+    "✈️ Seyahat & Kültür",
+    "🍽️ Restoran & Alışveriş",
+    "🎯 Serbest Konuşma (Her Konuda)",
+]
 
+ALANLAR = [
+    GENEL_ALAN,
+    "💊 Eczane & Sağlık Danışmanlığı",
+    "🏨 Turizm & Otelcilik",
+    "💼 İş Dünyası & Ticaret",
+]
 
 DIL_VERI = {
     "🇩🇪 Almanca": {
         "kod": "de-DE", "ad": "Almanca",
         "test": ("Könnten Sie mir bitte sagen, wie spät es ist und wo der Bahnhof liegt?", "Bana saatin kaç olduğunu ve tren istasyonunun nerede olduğunu söyleyebilir misiniz?"),
         "dersler": {
-            "A1": [("Hallo, ich heiße {isim}.", "Merhaba, benim adım {isim}."), ("Ich wohne in der Türkei.", "Türkiye'de yaşıyorum."), ("Wie geht es Ihnen heute?", "Bugün nasılsınız?"), ("Ich möchte bitte ein Glas Wasser.", "Bir bardak su rica ediyorum.")],
-            "A2": [("Könnten Sie das bitte etwas langsamer wiederholen?", "Bunu biraz daha yavaş tekrar edebilir misiniz?"), ("Entschuldigung, wie komme ich zum Zentrum?", "Affedersiniz, merkeze nasıl gidebilirim?"), ("Ich möchte gerne einen Kaffee bestellen.", "Bir kahve sipariş etmek istiyorum."), ("Können Sie mir ein gutes Restaurant empfehlen?", "Bana iyi bir restoran tavsiye edebilir misiniz?")],
-            "B1": [("Meiner Meinung nach ist das eine ausgezeichnete Idee.", "Bence bu mükemmel bir fikir."), ("Ich arbeite derzeit an einem sehr interessanten Projekt.", "Şu anda çok ilginç bir proje üzerinde çalışıyorum."), ("Könnten wir das Thema morgen genauer besprechen?", "Bu konuyu yarın daha detaylı konuşabilir miyiz?"), ("Vielen Dank für Ihre Zeit und das angenehme Gespräch.", "Vaktiniz ve bu güzel sohbet için çok teşekkür ederim.")]
+            "A1": [
+                ("Hallo, ich heiße {isim}.", "Merhaba, benim adım {isim}."),
+                ("Ich wohne in der Türkei.", "Türkiye'de yaşıyorum."),
+                ("Wie geht es Ihnen heute?", "Bugün nasılsınız?"),
+                ("Ich möchte bitte ein Glas Wasser.", "Bir bardak su rica ediyorum."),
+            ],
+            "A2": [
+                ("Könnten Sie das bitte etwas langsamer wiederholen?", "Bunu biraz daha yavaş tekrar edebilir misiniz?"),
+                ("Entschuldigung, wie komme ich zum Zentrum?", "Affedersiniz, merkeze nasıl gidebilirim?"),
+                ("Ich möchte gerne einen Kaffee bestellen.", "Bir kahve sipariş etmek istiyorum."),
+                ("Können Sie mir ein gutes Restaurant empfehlen?", "Bana iyi bir restoran tavsiye edebilir misiniz?"),
+            ],
+            "B1": [
+                ("Meiner Meinung nach ist das eine ausgezeichnete Idee.", "Bence bu mükemmel bir fikir."),
+                ("Ich arbeite derzeit an einem sehr interessanten Projekt.", "Şu anda çok ilginç bir proje üzerinde çalışıyorum."),
+                ("Könnten wir das Thema morgen genauer besprechen?", "Bu konuyu yarın daha detaylı konuşabilir miyiz?"),
+                ("Vielen Dank für Ihre Zeit und das angenehme Gespräch.", "Vaktiniz ve bu güzel sohbet için çok teşekkür ederim."),
+            ],
         },
-        "giris": ("Hallo! Schön, dass du da bist. Wie läuft dein Tag heute so?", "Merhaba! Burada olman ne güzel. Bugün günün nasıl geçiyor?")
+        "giris": ("Hallo! Schön, dass du da bist. Wie läuft dein Tag heute so?", "Merhaba! Burada olman ne güzel. Bugün günün nasıl geçiyor?"),
     },
     "🇬🇧 İngilizce": {
         "kod": "en-US", "ad": "İngilizce",
         "test": ("Could you please tell me what time it is and how to get to the city center?", "Bana saatin kaç olduğunu ve şehir merkezine nasıl gideceğimi söyleyebilir misiniz?"),
         "dersler": {
-            "A1": [("Hello, my name is {isim}.", "Merhaba, benim adım {isim}."), ("I live in Turkey.", "Türkiye'de yaşıyorum."), ("How are you doing today?", "Bugün nasılsın?"), ("I would like a glass of water, please.", "Lütfen bir bardak su istiyorum.")],
-            "A2": [("Could you please repeat that a bit slower?", "Bunu biraz daha yavaş tekrar edebilir misiniz?"), ("Excuse me, how can I get to the train station?", "Affedersiniz, tren istasyonuna nasıl gidebilirim?"), ("I would like to order a cup of coffee.", "Bir fincan kahve sipariş etmek istiyorum."), ("Can you recommend a good local restaurant?", "İyi bir yerel restoran tavsiye edebilir misiniz?")],
-            "B1": [("From my perspective, this is the most effective solution.", "Benim bakış açıma göre bu en etkili çözüm."), ("I am currently working on improving my communication skills.", "Şu anda iletişim becerilerimi geliştirmek üzerinde çalışıyorum."), ("Could we discuss this topic in more detail tomorrow?", "Bu konuyu yarın daha detaylı tartışabilir miyiz?"), ("Thank you very much for your time and this great conversation.", "Zamanınız ve bu harika sohbet için çok teşekkür ederim.")]
+            "A1": [
+                ("Hello, my name is {isim}.", "Merhaba, benim adım {isim}."),
+                ("I live in Turkey.", "Türkiye'de yaşıyorum."),
+                ("How are you doing today?", "Bugün nasılsın?"),
+                ("I would like a glass of water, please.", "Lütfen bir bardak su istiyorum."),
+            ],
+            "A2": [
+                ("Could you please repeat that a bit slower?", "Bunu biraz daha yavaş tekrar edebilir misiniz?"),
+                ("Excuse me, how can I get to the train station?", "Affedersiniz, tren istasyonuna nasıl gidebilirim?"),
+                ("I would like to order a cup of coffee.", "Bir fincan kahve sipariş etmek istiyorum."),
+                ("Can you recommend a good local restaurant?", "İyi bir yerel restoran tavsiye edebilir misiniz?"),
+            ],
+            "B1": [
+                ("From my perspective, this is the most effective solution.", "Benim bakış açıma göre bu en etkili çözüm."),
+                ("I am currently working on improving my communication skills.", "Şu anda iletişim becerilerimi geliştirmek üzerinde çalışıyorum."),
+                ("Could we discuss this topic in more detail tomorrow?", "Bu konuyu yarın daha detaylı tartışabilir miyiz?"),
+                ("Thank you very much for your time and this great conversation.", "Zamanınız ve bu harika sohbet için çok teşekkür ederim."),
+            ],
         },
-        "giris": ("Hi there! Glad to see you. How is your day going so far?", "Selam! Seni gördüğüme sevindim. Bugün günün şu ana kadar nasıl gidiyor?")
+        "giris": ("Hi there! Glad to see you. How is your day going so far?", "Selam! Seni gördüğüme sevindim. Bugün günün şu ana kadar nasıl gidiyor?"),
     },
     "🇷🇺 Rusça": {
         "kod": "ru-RU", "ad": "Rusça",
         "test": ("Не могли бы вы подсказать, который час и как пройти к центру города?", "Saatin kaç olduğunu ve şehir merkezine nasıl gidileceğini söyleyebilir misiniz?"),
         "dersler": {
-            "A1": [("Привет, меня зовут {isim}.", "Merhaba, benim adım {isim}."), ("Я живу в Турции.", "Türkiye'de yaşıyorum."), ("Как у вас сегодня дела?", "Bugün nasılsınız?"), ("Принесите, пожалуйста, стакан воды.", "Lütfen bir bardak su getirin.")],
-            "A2": [("Не могли бы вы повторить это немного медленнее?", "Bunu biraz daha yavaş tekrar edebilir misiniz?"), ("Извините, как пройти к вокзалу?", "Affedersiniz, tren istasyonuna nasıl gidilir?"), ("Я хотел бы заказать чашку кофе.", "Bir fincan kahve sipariş etmek istiyorum."), ("Не подскажете хороший ресторан поблизости?", "Yakınlarda iyi bir restoran önerebilir misiniz?")],
-            "B1": [("На мой взгляд, это отличное и правильное решение.", "Bence bu harika ve doğru bir karar."), ("Сейчас я работаю над одним очень интересным проектом.", "Şu anda çok ilginç bir proje üzerinde çalışıyorum."), ("Можем ли мы обсудить эту тему подробнее завтра?", "Bu konuyu yarın daha detaylı konuşabilir miyiz?"), ("Большое спасибо за ваше время и приятную беседу.", "Vaktiniz ve keyifli sohbetiniz için çok teşekkür ederim.")]
+            "A1": [
+                ("Привет, меня зовут {isim}.", "Merhaba, benim adım {isim}."),
+                ("Я живу в Турции.", "Türkiye'de yaşıyorum."),
+                ("Как у вас сегодня дела?", "Bugün nasılsınız?"),
+                ("Принесите, пожалуйста, стакан воды.", "Lütfen bir bardak su getirin."),
+            ],
+            "A2": [
+                ("Не могли бы вы повторить это немного медленнее?", "Bunu biraz daha yavaş tekrar edebilir misiniz?"),
+                ("Извините, как пройти к вокзалу?", "Affedersiniz, tren istasyonuna nasıl gidilir?"),
+                ("Я хотел бы заказать чашку кофе.", "Bir fincan kahve sipariş etmek istiyorum."),
+                ("Не подскажете хороший ресторан поблизости?", "Yakınlarda iyi bir restoran önerebilir misiniz?"),
+            ],
+            "B1": [
+                ("На мой взгляд, это отличное и правильное решение.", "Bence bu harika ve doğru bir karar."),
+                ("Сейчас я работаю над одним очень интересным проектом.", "Şu anda çok ilginç bir proje üzerinde çalışıyorum."),
+                ("Можем ли мы обсудить эту тему подробнее завтра?", "Bu konuyu yarın daha detaylı konuşabilir miyiz?"),
+                ("Большое спасибо за ваше время и приятную беседу.", "Vaktiniz ve keyifli sohbetiniz için çok teşekkür ederim."),
+            ],
         },
-        "giris": ("Привет! Рад тебя видеть. Как проходит твой день?", "Merhaba! Seni gördüğüme sevindim. Günün nasıl geçiyor?")
+        "giris": ("Привет! Рад тебя видеть. Как проходит твой день?", "Merhaba! Seni gördüğüme sevindim. Günün nasıl geçiyor?"),
     },
     "🇫🇷 Fransızca": {
         "kod": "fr-FR", "ad": "Fransızca",
         "test": ("Pourriez-vous me dire quelle heure il est et comment aller au centre-ville ?", "Bana saatin kaç olduğunu ve şehir merkezine nasıl gidileceğini söyleyebilir misiniz?"),
         "dersler": {
-            "A1": [("Bonjour, je m'appelle {isim}.", "Merhaba, benim adım {isim}."), ("J'habite en Turquie.", "Türkiye'de yaşıyorum."), ("Comment allez-vous aujourd'hui ?", "Bugün nasılsınız?"), ("Je voudrais un verre d'eau, s'il vous plaît.", "Lütfen bir bardak su istiyorum.")],
-            "A2": [("Pourriez-vous répéter cela un peu plus lentement ?", "Bunu biraz daha yavaş tekrar edebilir misiniz?"), ("Excusez-moi, comment aller à la gare ?", "Affedersiniz, tren istasyonuna nasıl gidilir?"), ("Je voudrais commander un café, s'il vous plaît.", "Lütfen bir kahve sipariş etmek istiyorum."), ("Pouvez-vous me recommander un bon restaurant ?", "Bana iyi bir restoran tavsiye edebilir misiniz?")],
-            "B1": [("À mon avis, c'est une excellente idée pour avancer.", "Bence ilerlemek için bu mükemmel bir fikir."), ("Je travaille actuellement sur un projet très intéressant.", "Şu anda çok ilginç bir proje üzerinde çalışıyorum."), ("Pourrions-nous discuter de ce sujet plus en détail demain ?", "Bu konuyu yarın daha detaylı konuşabilir miyiz?"), ("Merci beaucoup pour votre temps et cette agréable discussion.", "Vaktiniz ve bu güzel sohbet için çok teşekkür ederim.")]
+            "A1": [
+                ("Bonjour, je m'appelle {isim}.", "Merhaba, benim adım {isim}."),
+                ("J'habite en Turquie.", "Türkiye'de yaşıyorum."),
+                ("Comment allez-vous aujourd'hui ?", "Bugün nasılsınız?"),
+                ("Je voudrais un verre d'eau, s'il vous plaît.", "Lütfen bir bardak su istiyorum."),
+            ],
+            "A2": [
+                ("Pourriez-vous répéter cela un peu plus lentement ?", "Bunu biraz daha yavaş tekrar edebilir misiniz?"),
+                ("Excusez-moi, comment aller à la gare ?", "Affedersiniz, tren istasyonuna nasıl gidilir?"),
+                ("Je voudrais commander un café, s'il vous plaît.", "Lütfen bir kahve sipariş etmek istiyorum."),
+                ("Pouvez-vous me recommander un bon restaurant ?", "Bana iyi bir restoran tavsiye edebilir misiniz?"),
+            ],
+            "B1": [
+                ("À mon avis, c'est une excellente idée pour avancer.", "Bence ilerlemek için bu mükemmel bir fikir."),
+                ("Je travaille actuellement sur un projet très intéressant.", "Şu anda çok ilginç bir proje üzerinde çalışıyorum."),
+                ("Pourrions-nous discuter de ce sujet plus en détail demain ?", "Bu konuyu yarın daha detaylı konuşabilir miyiz?"),
+                ("Merci beaucoup pour votre temps et cette agréable discussion.", "Vaktiniz ve bu güzel sohbet için çok teşekkür ederim."),
+            ],
         },
-        "giris": ("Bonjour ! Ravi de te voir. Comment se passe ta journée ?", "Merhaba! Seni gördüğüme sevindim. Günün nasıl geçiyor?")
+        "giris": ("Bonjour ! Ravi de te voir. Comment se passe ta journée ?", "Merhaba! Seni gördüğüme sevindim. Günün nasıl geçiyor?"),
     },
     "🇵🇱 Lehçe": {
         "kod": "pl-PL", "ad": "Lehçe",
         "test": ("Czy mógłby Pan powiedzieć, która jest godzina i jak dojść do centrum?", "Saatin kaç olduğunu ve merkeze nasıl gidileceğini söyleyebilir misiniz?"),
         "dersler": {
-            "A1": [("Dzień dobry, nazywam się {isim}.", "Merhaba, benim adım {isim}."), ("Mieszkam w Turcji.", "Türkiye'de yaşıyorum."), ("Jak się dzisiaj Pan miewa?", "Bugün nasılsınız?"), ("Poproszę szklankę wody.", "Bir bardak su rica ediyorum.")],
-            "A2": [("Czy mógłby Pan powtórzyć to nieco wolniej?", "Bunu biraz daha yavaş tekrar edebilir misiniz?"), ("Przepraszam, jak dojść na dworzec?", "Affedersiniz, istasyona nasıl gidilir?"), ("Chciałbym zamówić filiżankę kawy.", "Bir fincan kahve sipariş etmek istiyorum."), ("Czy może Pan polecić dobrą restaurację?", "İyi bir restoran tavsiye edebilir misiniz?")],
-            "B1": [("Moim zdaniem to jest naprawdę doskonały pomysł.", "Bence bu gerçekten harika bir fikir."), ("Obecnie pracuję nad bardzo interesującym projektem.", "Şu anda çok ilginç bir proje üzerinde çalışıyorum."), ("Czy moglibyśmy omówić ten temat dokładniej jutro?", "Bu konuyu yarın daha detaylı konuşabilir miyiz?"), ("Bardzo dziękuję za poświęcony czas i miłą rozmowę.", "Ayırdığınız zaman ve güzel sohbet için çok teşekkür ederim.")]
+            "A1": [
+                ("Dzień dobry, nazywam się {isim}.", "Merhaba, benim adım {isim}."),
+                ("Mieszkam w Turcji.", "Türkiye'de yaşıyorum."),
+                ("Jak się dzisiaj Pan miewa?", "Bugün nasılsınız?"),
+                ("Poproszę szklankę wody.", "Bir bardak su rica ediyorum."),
+            ],
+            "A2": [
+                ("Czy mógłby Pan powtórzyć to nieco wolniej?", "Bunu biraz daha yavaş tekrar edebilir misiniz?"),
+                ("Przepraszam, jak dojść na dworzec?", "Affedersiniz, istasyona nasıl gidilir?"),
+                ("Chciałbym zamówić filiżankę kawy.", "Bir fincan kahve sipariş etmek istiyorum."),
+                ("Czy może Pan polecić dobrą restaurację?", "İyi bir restoran tavsiye edebilir misiniz?"),
+            ],
+            "B1": [
+                ("Moim zdaniem to jest naprawdę doskonały pomysł.", "Bence bu gerçekten harika bir fikir."),
+                ("Obecnie pracuję nad bardzo interesującym projektem.", "Şu anda çok ilginç bir proje üzerinde çalışıyorum."),
+                ("Czy moglibyśmy omówić ten temat dokładniej jutro?", "Bu konuyu yarın daha detaylı konuşabilir miyiz?"),
+                ("Bardzo dziękuję za poświęcony czas i miłą rozmowę.", "Ayırdığınız zaman ve güzel sohbet için çok teşekkür ederim."),
+            ],
         },
-        "giris": ("Cześć! Miło cię widzieć. Jak mija twój dzień?", "Selam! Seni gördüğüme sevindim. Günün nasıl geçiyor?")
-    }
+        "giris": ("Cześć! Miło cię widzieć. Jak mija twój dzień?", "Selam! Seni gördüğüme sevindim. Günün nasıl geçiyor?"),
+    },
 }
 
 
 def ses_cal(metin, kod, hiz=0.9):
-    temiz = metin.replace("*", "").replace("#", "").replace("`", "").split("\n")[0].strip()
+    temiz = " ".join(metin.replace("*", "").replace("#", "").replace("`", "").split())
     if not temiz:
         return
-    dil_kisa = kod.split("-")[0]
-    ses_buf = io.BytesIO()
-    gTTS(text=temiz, lang=dil_kisa, slow=(hiz < 0.7)).write_to_fp(ses_buf)
-    st.audio(ses_buf.getvalue(), format="audio/mp3", autoplay=True)
+
+    try:
+        with io.BytesIO() as ses_buf:
+            gTTS(
+                text=temiz,
+                lang=kod.split("-")[0],
+                slow=(hiz < 0.7),
+                timeout=8,
+            ).write_to_fp(ses_buf)
+            ses_verisi = ses_buf.getvalue()
+
+        if not ses_verisi:
+            raise ValueError("Ses verisi boş.")
+    except Exception:
+        st.caption("MP3 oluşturulamadı. Tarayıcı sesini deneyebilirsin.")
+        tarayicidan_dinlet(
+            temiz, kod, (("🔊 Tarayıcı Sesiyle Dinle", hiz, "#1565c0"),)
+        )
+        return
+
+    st.audio(ses_verisi, format="audio/mpeg", autoplay=True)
 
 
+def tarayicidan_dinlet(metin, kod, dugmeler):
+    veri = json.dumps(
+        {"metin": metin, "kod": kod}, ensure_ascii=True
+    ).replace("<", "\\u003c")
 
-def ilerlemeyi_kaydet():
-    anahtar = f"{st.session_state.isim}_{st.session_state.dil}"
-    kayitlar[anahtar] = {"seviye": st.session_state.seviye, "ders": st.session_state.ders}
-    kayit_sakla(kayitlar)
+    dugme_html = "".join(
+        f'<button type="button" onclick="oku({hiz})" style="background:{renk}">'
+        f"{etiket}</button>"
+        for etiket, hiz, renk in dugmeler
+    )
+
+    components.html(
+        f"""
+        <style>
+            body {{ margin: 0; }}
+            .dugmeler {{ display: flex; flex-wrap: wrap; gap: 8px; }}
+            button {{
+                color: #fff; border: 0; padding: 9px 16px;
+                border-radius: 8px; cursor: pointer; font-weight: bold;
+            }}
+        </style>
+        <div class="dugmeler">{dugme_html}</div>
+        <script>
+            const veri = {veri};
+            function oku(hiz) {{
+                if (!("speechSynthesis" in window)) return;
+                window.speechSynthesis.cancel();
+                const ses = new SpeechSynthesisUtterance(veri.metin);
+                ses.lang = veri.kod;
+                ses.rate = hiz;
+                window.speechSynthesis.speak(ses);
+            }}
+        </script>
+        """,
+        height=84 if len(dugmeler) > 1 else 48,
+    )
+
+
+def ilerlemeyi_kaydet(seviye, ders, *, liste_kodu=None, liste=None):
+    anahtar = f"{s.isim}_{s.dil}"
+    eski_kayit = kayitlar.get(anahtar)
+    kayit = dict(eski_kayit) if isinstance(eski_kayit, dict) else {}
+    kayit.update(seviye=seviye, ders=ders, alan=s.alan)
+
+    if liste_kodu is not None and liste is not None:
+        listeler = kayit.get("ders_listeleri", {})
+        if not isinstance(listeler, dict):
+            listeler = {}
+        kayit["ders_listeleri"] = {**listeler, liste_kodu: liste}
+
+    try:
+        kayit_sakla({**kayitlar, anahtar: kayit})
+    except OSError:
+        s.hata = "İlerleme kaydedilemedi. Uygulama klasörünün yazma iznini kontrol et."
+        return False
+
+    kayitlar[anahtar] = kayit
+    s.seviye, s.ders = seviye, ders
+    return True
 
 
 def parca_al(metin, etiket):
-    if etiket not in metin:
-        return ""
-    return metin.split(etiket, 1)[1].split("|", 1)[0].strip().strip("*").strip()
+    return metin.partition(etiket)[2].partition("|")[0].strip(" *<>`\t\r\n")
 
 
 def ai_dersler_uret(api_key, ad, seviye, alan, adet=8):
     istek = (
-        f"Sen uzman bir {ad} eğitmenisin. '{alan}' alanında, {seviye} seviyesinde {adet} adet gerçekçi cümle üret. "
-        f"Format (tam olarak {adet} satır): CUMLE: <{ad} cümle> | TR: <Türkçe çeviri + [Kelimeler: k1=a1, k2=a2, k3=a3]>"
+        f"Sen uzman bir {ad} eğitmenisin. '{alan}' alanında, {seviye} seviyesinde "
+        f"{adet} gerçekçi cümle üret. Her cümleyi ayrı satıra şu biçimde yaz: "
+        "CUMLE: hedef dildeki cümle | TR: Türkçe çeviri [Kelimeler: k1=a1, k2=a2, k3=a3]. "
+        "Başlık, numara veya başka açıklama ekleme."
     )
-    yanit = guvenli_gemini(api_key, istek)
+    if alan == ALANLAR[1]:
+        istek += " Yalnızca dil alıştırması yap; tanı, tedavi veya doz önerisi verme."
+
+    yanit, hata = guvenli_gemini(api_key, istek)
+    if hata:
+        raise RuntimeError(hata)
+
     sonuc = []
     for satir in yanit.splitlines():
-        satir = satir.replace("*", "")
-        if "CUMLE:" in satir and "TR:" in satir:
-            c = satir.split("CUMLE:", 1)[1].split("|", 1)[0].strip(" <>")
-            t = satir.split("TR:", 1)[1].strip(" <>")
-            if c and t:
-                sonuc.append((c, t))
-    return sonuc
+        sol, ayirac, sag = satir.partition("|")
+        cumle = parca_al(sol, "CUMLE:")
+        ceviri = parca_al(sag, "TR:")
+
+        if ayirac and cumle and ceviri:
+            sonuc.append((cumle, ceviri))
+
+    if not sonuc:
+        raise RuntimeError("Gemini geçerli bir ders cümlesi döndürmedi. Tekrar dene.")
+
+    return sonuc[:adet]
 
 
-if st.session_state.isim and st.session_state.adim == "egitim":
-    st.sidebar.success(f"👤 **{st.session_state.isim}**\n\n🌐 {st.session_state.dil} | Seviye: **{st.session_state.seviye}**")
-    st.session_state.mod = st.sidebar.radio("🎯 Çalışma Modu:", ["🎯 Akıcı Telaffuz Koçu", "🗣️ Canlı Karşılıklı Sohbet"])
-    st.session_state.alan = st.sidebar.selectbox("📚 Uzmanlık / Meslek Alanı:", ALANLAR)
-    if st.session_state.mod == "🗣️ Canlı Karşılıklı Sohbet":
-        st.session_state.konu = st.sidebar.selectbox("📌 Sohbet Konusu:", KONULAR)
+def kayitli_dersleri_al(liste_kodu):
+    kayit = kayitlar.get(f"{s.isim}_{s.dil}", {})
+    listeler = kayit.get("ders_listeleri", {}) if isinstance(kayit, dict) else {}
+    liste = listeler.get(liste_kodu, []) if isinstance(listeler, dict) else []
+
+    if not isinstance(liste, list):
+        return []
+
+    return [
+        (cift[0], cift[1])
+        for cift in liste
+        if isinstance(cift, (list, tuple))
+        and len(cift) == 2
+        and all(isinstance(metin, str) and metin.strip() for metin in cift)
+    ]
+
+
+def durum_ayir(metin):
+    bas, ayirac, govde = metin.lstrip(" *`\t\r\n").partition("]")
+    if ayirac and bas.startswith("["):
+        return bas[1:].strip().upper(), govde.lstrip(" *`|:\t\r\n")
+
+    return "", metin
+
+
+def sesli_yanit(etiket, anahtar, talimat, bekleme_mesaji):
+    st.caption("Kaydı bitirdiğinde sesin değerlendirme için Gemini’ye gönderilir.")
+    ses = st.audio_input(etiket, key=f"{anahtar}_{s.sayac}")
+    if ses is None:
+        return None
+
+    # Başarısız isteklerde de eski kayıt tekrar gönderilmesin.
+    s.sayac += 1
+    ses_verisi = ses.getvalue()
+
+    if not 5_000 <= len(ses_verisi) <= 2_000_000:
+        s.hata = "Ses kaydı çok kısa veya çok uzun. Lütfen kısa ve net bir kayıt yap."
+        st.rerun()
+
+    with st.spinner(bekleme_mesaji):
+        metin, hata = guvenli_gemini(
+            api_key,
+            [
+                types.Part.from_bytes(data=ses_verisi, mime_type="audio/wav"),
+                types.Part.from_text(text=talimat),
+            ],
+        )
+
+    if hata:
+        s.hata = hata
+        st.rerun()
+
+    return metin
+
+
+def sohbeti_sifirla():
+    s.diyalog = []
+    s.sohbet_yorum = ""
+    s.hedef_ses = ""
+
+
+if s.isim and s.adim == "egitim":
+    st.sidebar.success(f"👤 **{s.isim}**\n\n🌐 {s.dil} | Seviye: **{s.seviye}**")
+
+    yeni_mod = st.sidebar.radio(
+        "🎯 Çalışma Modu:",
+        [TELAFFUZ_MODU, SOHBET_MODU],
+        index=int(s.mod == SOHBET_MODU),
+        key="mod_secimi",
+    )
+    if yeni_mod != s.mod:
+        s.mod = yeni_mod
+        s.tr_ses = ""
+        s.sayac += 1
+
+    yeni_alan = st.sidebar.selectbox(
+        "📚 Uzmanlık / Meslek Alanı:",
+        ALANLAR,
+        index=ALANLAR.index(s.alan) if s.alan in ALANLAR else 0,
+        key="alan_secimi",
+    )
+    if yeni_alan != s.alan:
+        s.alan = yeni_alan
+        s.ders = 1
+        s.yorum = ""
+        s.tr_ses = ""
+        s.sayac += 1
+        sohbeti_sifirla()
+
+    if s.mod == SOHBET_MODU:
+        yeni_konu = st.sidebar.selectbox(
+            "📌 Sohbet Konusu:",
+            KONULAR,
+            index=KONULAR.index(s.konu) if s.konu in KONULAR else 0,
+            key="konu_secimi",
+        )
+        if yeni_konu != s.konu:
+            s.konu = yeni_konu
+            s.sayac += 1
+            sohbeti_sifirla()
+
     if st.sidebar.button("🔄 Çıkış / Dil Değiştir"):
-        st.session_state.adim, st.session_state.yorum, st.session_state.diyalog = "giris", "", []
+        s.update(
+            adim="giris",
+            mod=TELAFFUZ_MODU,
+            alan=GENEL_ALAN,
+            konu=KONULAR[0],
+            yorum="",
+            tr_ses="",
+            hata="",
+            sayac=s.sayac + 1,
+        )
+        sohbeti_sifirla()
         st.rerun()
 
 
-if st.session_state.tr_ses:
-    ses_cal(st.session_state.tr_ses, "tr-TR", 0.95)
-    st.session_state.tr_ses = ""
+if s.hata:
+    st.error(s.hata)
+    s.hata = ""
+
+if s.tr_ses:
+    bildirim = s.tr_ses
+    s.tr_ses = ""
+    ses_cal(bildirim, "tr-TR", 0.95)
 
 
-if st.session_state.adim == "giris":
+if s.adim == "giris":
     st.title("🎓 Yoyorem Dil Akademisi")
-    isim_in = st.text_input("👤 Adınız nedir?", value=st.session_state.isim, placeholder="Örn: Remzi")
-    dil_in = st.selectbox("🌐 Çalışmak istediğiniz dil:", list(DIL_VERI.keys()))
+    isim_in = st.text_input("👤 Adınız nedir?", value=s.isim, placeholder="Örn: Remzi")
+
+    diller = list(DIL_VERI)
+    dil_in = st.selectbox(
+        "🌐 Çalışmak istediğiniz dil:",
+        diller,
+        index=diller.index(s.dil) if s.dil in diller else 0,
+    )
 
     if isim_in.strip():
         temiz_isim = isim_in.strip().capitalize()
-        kayit_anahtari = f"{temiz_isim}_{dil_in}"
-        if kayit_anahtari in kayitlar:
-            k = kayitlar[kayit_anahtari]
-            st.success(f"📂 **Kayıt bulundu!** {temiz_isim}, {dil_in} dilinde **{k['seviye']}** seviyesinde **Ders {k['ders']}** aşamasında kalmışsın.")
+        k = kayitlar.get(f"{temiz_isim}_{dil_in}")
+
+        if isinstance(k, dict):
+            seviye = k.get("seviye", "A1")
+            if seviye not in SEVIYE_SIRASI:
+                seviye = "A1"
+
+            ders = k.get("ders", 1)
+            if type(ders) is not int or ders < 1:
+                ders = 1
+
+            alan = k.get("alan", GENEL_ALAN)
+            if alan not in ALANLAR:
+                alan = GENEL_ALAN
+
+            st.success(
+                f"📂 **Kayıt bulundu!** {temiz_isim}, {dil_in} dilinde "
+                f"**{seviye}** seviyesinde **Ders {ders}** aşamasında kalmışsın."
+            )
+
             c1, c2 = st.columns(2)
             if c1.button("▶️ Kaldığım Yerden Devam Et", type="primary"):
-                st.session_state.isim, st.session_state.dil = temiz_isim, dil_in
-                st.session_state.seviye, st.session_state.ders = k["seviye"], k["ders"]
-                st.session_state.adim = "egitim"
+                s.isim, s.dil = temiz_isim, dil_in
+                s.seviye, s.ders, s.alan = seviye, ders, alan
+                s.adim = "egitim"
                 st.rerun()
+
             if c2.button("📝 Seviye Testini Yeniden Yap"):
-                st.session_state.isim, st.session_state.dil = temiz_isim, dil_in
-                st.session_state.tr_ses = f"Merhaba {temiz_isim}, seviye testini yeniden başlatıyoruz."
-                st.session_state.adim = "test"
-                st.rerun()
-        else:
-            if st.button("📝 Seviye Testine Başla (Zorunlu İlk Adım)", type="primary"):
-                st.session_state.isim, st.session_state.dil = temiz_isim, dil_in
-                st.session_state.tr_ses = f"Hoş geldin {temiz_isim}! Önce {DIL_VERI[dil_in]['ad']} seviyeni ölçmek için ekrandaki cümleyi mikrofona oku."
-                st.session_state.adim = "test"
+                s.isim, s.dil, s.alan = temiz_isim, dil_in, alan
+                s.tr_ses = f"Merhaba {temiz_isim}, seviye testini yeniden başlatıyoruz."
+                s.adim = "test"
+                s.sayac += 1
                 st.rerun()
 
+        elif st.button("📝 Seviye Testine Başla (Zorunlu İlk Adım)", type="primary"):
+            s.isim, s.dil, s.alan = temiz_isim, dil_in, GENEL_ALAN
+            s.tr_ses = (
+                f"Hoş geldin {temiz_isim}! {DIL_VERI[dil_in]['ad']} başlangıç "
+                "seviyeni tahmin edebilmem için ekrandaki cümleyi mikrofona oku."
+            )
+            s.adim = "test"
+            s.sayac += 1
+            st.rerun()
 
-elif st.session_state.adim == "test":
-    v = DIL_VERI[st.session_state.dil]
-    isim, ad = st.session_state.isim, v["ad"]
+
+elif s.adim == "test":
+    v = DIL_VERI[s.dil]
+    isim, ad = s.isim, v["ad"]
     test_c, test_tr = v["test"]
-    st.title(f"🎙️ {isim} — {ad} Seviye Tespit Sınavı")
-    st.info(f"Seviyeni belirleyip profiline kaydetmem için lütfen bu cümleyi oku:\n\n### `{test_c}`\n\n🇹🇷 **Türkçe Anlamı:** *{test_tr}*")
 
-    t = json.dumps(test_c, ensure_ascii=False)
-    components.html(f'<button onclick="o()" style="background:#1565c0;color:#fff;border:none;padding:9px 16px;border-radius:8px;cursor:pointer;font-weight:bold;">🔊 Test Cümlesini Dinle</button><script>function o(){{window.speechSynthesis.cancel();const u=new SpeechSynthesisUtterance({t});u.lang="{v["kod"]}";u.rate=0.85;window.speechSynthesis.speak(u);}}</script>', height=45)
+    st.title(f"🎙️ {isim} — {ad} Seviye Tespit Sınavı")
+    st.info(
+        "Başlangıç seviyeni tahmin edebilmem için bu cümleyi oku:\n\n"
+        f"### `{test_c}`\n\n🇹🇷 **Türkçe Anlamı:** *{test_tr}*"
+    )
+
+    if st.button("🔊 Test Cümlesini Dinle"):
+        ses_cal(test_c, v["kod"], 0.85)
+
+    if st.sidebar.button("⬅️ Girişe Dön"):
+        s.adim = "giris"
+        s.sayac += 1
+        st.rerun()
 
     if api_key:
-        ses = st.audio_input("🎤 Mikrofona bas ve test cümlesini oku:", key=f"test_{st.session_state.sayac}")
-        if ses is not None:
-            ses_bytes = ses.read()
-            if len(ses_bytes) < 5000:
-                st.warning("⚠️ Ses kaydı çok kısa veya boş geldi. Lütfen mikrofona basıp cümleyi net bir şekilde oku.")
-                st.stop()
-            talimat = (
-                f"Sen çok sıkı ve tavizsiz bir {ad} dil sınavı uzmanısın. Öğrenci '{test_c}' cümlesini okumalıydı. "
-                "Ses kaydını dikkatle dinle: Eğer ses kaydı boşsa, sadece gürültü varsa, Türkçe konuşulduysa veya kelimeler eksik/yanlış telaffuz edildiyse KESİNLİKLE [A1] yaz! "
-                "Orta düzeyde ama küçük telaffuz hatalarıyla okuduysa [A2] yaz. "
-                "Sadece tüm kelimeleri kusursuz, eksiksiz ve akıcı bir aksanla okuduysa [B1] yaz. "
-                "Cevabında öğrencinin ses kaydında tam olarak ne duyduğunu Türkçe olarak belirt."
-            )
-            with st.spinner("Seviyen analiz ediliyor..."):
-                metin = guvenli_gemini(api_key, [types.Part.from_bytes(data=ses_bytes, mime_type="audio/wav"), talimat])
+        talimat = (
+            f"Sen {ad} telaffuz değerlendiricisisin. Hedef cümle: {test_c}\n"
+            "Yanıtına tek bir etiketle başla: Akıcı ve anlaşılır okumada [B1], "
+            "orta düzey okumada [A2], belirgin zorlanmada [A1]. "
+            "Kayıt sessizse, gürültü nedeniyle anlaşılamıyorsa veya hedef cümleyi "
+            "okumaya yönelik bir konuşma yoksa [YENIDEN] yaz. "
+            "Aksan farklılığını tek başına hata sayma. Etiketten sonra Türkçe kısa "
+            "bir gerekçe ver. Sonuç yalnızca başlangıç tahminidir."
+        )
+        metin = sesli_yanit(
+            "🎤 Önce sesi dinle, bitince mikrofona bas ve cümleyi oku:",
+            "test",
+            talimat,
+            "Seviyen analiz ediliyor...",
+        )
 
-            if not metin:
-                st.warning("⏳ Sunucu şu an yoğun, birkaç saniye bekleyip tekrar deneyin.")
-                st.stop()
+        if metin is not None:
+            seviye, aciklama = durum_ayir(metin)
 
-            st.session_state.seviye = "B1" if "[B1]" in metin else ("A2" if "[A2]" in metin else "A1")
-            st.session_state.ders = 1
-            st.session_state.sayac += 1
-            ilerlemeyi_kaydet()
-            temiz_aciklama = metin.replace("[B1]", "").replace("[A2]", "").replace("[A1]", "").strip()
-            st.session_state.yorum = f"📊 **Seviyen Belirlendi ({st.session_state.seviye}):** {temiz_aciklama}"
-            st.session_state.tr_ses = f"Tebrikler {isim}! Seviyen {st.session_state.seviye} olarak kaydedildi. Şimdi dersine başlıyoruz."
-            st.session_state.adim = "egitim"
+            if seviye == "YENIDEN":
+                s.hata = "Kayıt değerlendirilemedi. Lütfen test cümlesini yeniden oku."
+            elif seviye not in SEVIYE_SIRASI[:3]:
+                s.hata = "Geçerli bir seviye sonucu alınamadı. Lütfen tekrar dene."
+            elif ilerlemeyi_kaydet(seviye, 1):
+                s.yorum = f"📊 **Başlangıç seviyesi tahminin: {seviye}.** {aciklama}"
+                s.adim = "egitim"
+
             st.rerun()
     else:
-        st.warning("👈 Sol menüden (`>>`) Gemini API anahtarını yapıştır.")
+        st.warning("👈 Seviye testi için sol menüden Gemini API anahtarını gir.")
 
 
-else:
-    v = DIL_VERI[st.session_state.dil]
-    ad, kod, isim, seviye = v["ad"], v["kod"], st.session_state.isim, st.session_state.seviye
-    alan = st.session_state.get("alan", "🌍 Genel Hayat & Sosyal Sohbet")
+elif s.adim == "egitim":
+    v = DIL_VERI[s.dil]
+    ad, kod, isim = v["ad"], v["kod"], s.isim
 
-    if st.session_state.mod == "🎯 Akıcı Telaffuz Koçu":
-        liste = v["dersler"].get(seviye) if alan == "🌍 Genel Hayat & Sosyal Sohbet" else None
-        hafiza_anahtari = f"ai_liste_{ad}_{seviye}_{alan}"
+    if s.seviye not in SEVIYE_SIRASI:
+        s.seviye, s.ders = "A1", 1
+
+    seviye = s.seviye
+    alan = s.alan
+
+    if s.mod == TELAFFUZ_MODU:
+        liste = v["dersler"].get(seviye, []) if alan == GENEL_ALAN else []
+        liste_kodu = f"{seviye}|{alan}"
+        hafiza_anahtari = f"ai_liste_{isim}_{kod}_{liste_kodu}"
+        uretildi = False
 
         if not liste:
-            if hafiza_anahtari in st.session_state:
-                liste = st.session_state[hafiza_anahtari]
-            else:
+            liste = s.get(hafiza_anahtari) or kayitli_dersleri_al(liste_kodu)
+
+            if not liste:
                 if not api_key:
-                    st.warning("👈 Sol menüden API anahtarını yapıştır.")
+                    st.warning("👈 Bu dersleri hazırlamak için sol menüden Gemini API anahtarını gir.")
                     st.stop()
-                with st.spinner(f"{alan} — {seviye} dersleri hazırlanıyor..."):
-                    liste = ai_dersler_uret(api_key, ad, seviye, alan, adet=8)
-                if not liste:
-                    st.error("Dersler hazırlanamadı. Sayfayı yenileyip tekrar dene.")
+
+                try:
+                    with st.spinner(f"{alan} — {seviye} dersleri hazırlanıyor..."):
+                        liste = ai_dersler_uret(api_key, ad, seviye, alan, adet=8)
+                except RuntimeError as hata:
+                    st.error(str(hata))
+                    st.button("🔄 Tekrar Dene", key="ders_tekrar")
                     st.stop()
-                st.session_state[hafiza_anahtari] = liste
 
-        if st.session_state.ders > len(liste) or st.session_state.ders < 1:
-            st.session_state.ders = 1
+                uretildi = True
 
-        ham_c, ham_tr = liste[st.session_state.ders - 1]
-        cumle, anlam = ham_c.replace("{isim}", isim), ham_tr.replace("{isim}", isim)
-        st.title(f"🎯 {isim} — {ad} ({seviye}) Ders {st.session_state.ders}/{len(liste)}")
+            s[hafiza_anahtari] = liste
+
+        if type(s.ders) is not int or not 1 <= s.ders <= len(liste):
+            s.ders = 1
+
+        if uretildi and not ilerlemeyi_kaydet(
+            seviye, s.ders, liste_kodu=liste_kodu, liste=liste
+        ):
+            st.warning(s.hata)
+            s.hata = ""
+
+        ham_c, ham_tr = liste[s.ders - 1]
+        cumle = ham_c.replace("{isim}", isim)
+        anlam = ham_tr.replace("{isim}", isim)
+
+        st.title(f"🎯 {isim} — {ad} ({seviye}) Ders {s.ders}/{len(liste)}")
         st.caption(f"Alan: **{alan}**")
         st.info(f"### `{cumle}`\n\n🇹🇷 **Türkçe Anlamı:** *{anlam}*")
 
-        t = json.dumps(cumle, ensure_ascii=False)
-        components.html(f'<button onclick="o(0.9)" style="background:#1565c0;color:#fff;border:none;padding:9px 16px;border-radius:8px;cursor:pointer;font-weight:bold;margin-right:8px;">🔊 Doğal Hızda Dinle</button><button onclick="o(0.6)" style="background:#00897b;color:#fff;border:none;padding:9px 16px;border-radius:8px;cursor:pointer;font-weight:bold;">🐢 Yavaş Dinle</button><script>function o(h){{window.speechSynthesis.cancel();const u=new SpeechSynthesisUtterance({t});u.lang="{kod}";u.rate=h;window.speechSynthesis.speak(u);}}</script>', height=48)
+        tarayicidan_dinlet(
+            cumle,
+            kod,
+            (
+                ("🔊 Doğal Hızda Dinle", 0.9, "#1565c0"),
+                ("🐢 Yavaş Dinle", 0.6, "#00897b"),
+            ),
+        )
 
-        if st.session_state.yorum:
-            st.markdown(st.session_state.yorum)
+        if s.yorum:
+            st.markdown(s.yorum)
 
         if api_key:
-            ses = st.audio_input("🎤 Mikrofona bas ve cümleyi oku:", key=f"mic_{st.session_state.sayac}")
-            if ses is not None:
-                talimat = f"Sen {ad} telaffuz koçusun. Hedef: '{cumle}'. Ses kaydını dinle: Doğruysa [GECTI], yanlışsa [GECEMEZ] yaz. Format: SES: <Sadece Türkçe 1 cümle sesli uyarı> | EKRAN: <Detaylı Türkçe düzeltme veya övgü>"
-                with st.spinner("Kontrol ediliyor..."):
-                    metin = guvenli_gemini(api_key, [types.Part.from_bytes(data=ses.read(), mime_type="audio/wav"), talimat])
-                if not metin:
-                    st.warning("⏳ Sunucu yoğun, birkaç saniye bekleyip tekrar deneyin.")
-                    st.stop()
+            talimat = (
+                f"Sen {ad} telaffuz koçusun. Hedef cümle: {cumle}\n"
+                "Yanıtına tek bir etiketle başla: Okuma doğru ve anlaşılırsa [GECTI], "
+                "düzeltme gerekiyorsa [GECEMEZ], kayıt değerlendirilemiyorsa [YENIDEN]. "
+                "Yalnızca aksan farklılığını hata sayma. "
+                "Etiketten sonra şu biçimi kullan: "
+                "SES: Türkçe tek cümle geri bildirim | EKRAN: Türkçe kısa düzeltme veya övgü."
+            )
+            metin = sesli_yanit(
+                "🎤 Mikrofona bas ve cümleyi oku:", "mic", talimat, "Kontrol ediliyor..."
+            )
 
-                st.session_state.tr_ses = parca_al(metin, "SES:").replace("[GECTI]", "").replace("[GECEMEZ]", "").strip()
-                ekran = metin.split("EKRAN:", 1)[1] if "EKRAN:" in metin else metin
-                ekran_temiz = ekran.replace("[GECTI]", "").replace("[GECEMEZ]", "").strip()
-                gecti = "[GECTI]" in metin.upper() and "[GECEMEZ]" not in metin.upper()
-                st.session_state.sayac += 1
+            if metin is not None:
+                durum, govde = durum_ayir(metin)
+                if durum not in ("GECTI", "GECEMEZ", "YENIDEN"):
+                    s.hata = "Geçerli bir telaffuz sonucu alınamadı. Lütfen tekrar dene."
+                    st.rerun()
 
-                if gecti:
-                    if st.session_state.ders < len(liste):
-                        st.session_state.ders += 1
-                        st.session_state.yorum = f"✅ **Harika! Ders {st.session_state.ders} açıldı.**\n\n{ekran_temiz}"
-                    elif seviye == "A1":
-                        st.session_state.seviye, st.session_state.ders = "A2", 1
-                        st.session_state.yorum = f"🏆 **A1 bitti, A2 Seviyesi Ders 1'e yükseldin!**\n\n{ekran_temiz}"
-                    elif seviye == "A2":
-                        st.session_state.seviye, st.session_state.ders = "B1", 1
-                        st.session_state.yorum = f"🏆 **A2 bitti, B1 Seviyesi Ders 1'e yükseldin!**\n\n{ekran_temiz}"
-                    elif seviye == "B1":
-                        st.session_state.seviye, st.session_state.ders = "B2", 1
-                        st.session_state.yorum = f"🚀 **B1 bitti, B2 (İleri Düzey) Ders 1'e yükseldin!**\n\n{ekran_temiz}"
-                    elif seviye == "B2":
-                        st.session_state.seviye, st.session_state.ders = "C1", 1
-                        st.session_state.yorum = f"👑 **B2 bitti, C1 (Ustalık) Ders 1'e yükseldin!**\n\n{ekran_temiz}"
+                s.tr_ses = parca_al(govde, "SES:")
+                ekran = parca_al(govde, "EKRAN:") or govde
+
+                if durum == "GECTI":
+                    yeni_seviye, yeni_ders = seviye, s.ders + 1
+
+                    if yeni_ders <= len(liste):
+                        baslik = f"✅ **Harika! Ders {yeni_ders} açıldı.**"
                     else:
-                        st.session_state.ders = 1
-                        st.session_state.yorum = f"👑 **Tüm seviyeleri tamamladın! C1 derslerini baştan tekrar edebilirsin.**\n\n{ekran_temiz}"
-                    ilerlemeyi_kaydet()
+                        yeni_ders = 1
+                        idx = SEVIYE_SIRASI.index(seviye)
+
+                        if idx + 1 < len(SEVIYE_SIRASI):
+                            yeni_seviye = SEVIYE_SIRASI[idx + 1]
+                            baslik = (
+                                f"🏆 **{seviye} dersleri tamamlandı. "
+                                f"{yeni_seviye} Ders 1 açıldı!**"
+                            )
+                        else:
+                            baslik = "👑 **C1 derslerini tamamladın! İstersen baştan tekrar edebilirsin.**"
+
+                    if ilerlemeyi_kaydet(yeni_seviye, yeni_ders):
+                        s.yorum = f"{baslik}\n\n{ekran}".strip()
+
+                elif durum == "YENIDEN":
+                    s.yorum = "🔁 **Kayıt değerlendirilemedi. Lütfen yeniden kaydet.**"
                 else:
-                    st.session_state.yorum = f"⛔ **Hata var, tekrar dene:**\n\n{ekran_temiz}"
+                    s.yorum = f"⛔ **Cümleyi tekrar dene:**\n\n{ekran}"
 
                 st.rerun()
         else:
-            st.warning("👈 Mikrofonu kullanmak için sol menüye API anahtarını yapıştır.")
+            st.warning("👈 Mikrofonu kullanmak için sol menüden Gemini API anahtarını gir.")
 
     else:
         st.title(f"🗣️ {isim} — Canlı {ad} Sohbet Partneri")
-        st.caption(f"Seviye: {seviye} | Alan: {alan} | Konu: {st.session_state.konu}")
-        if len(st.session_state.diyalog) == 0:
-            st.session_state.yorum = ""
+        st.caption(f"Seviye: {seviye} | Alan: {alan} | Konu: {s.konu}")
+
+        if not s.diyalog:
             g_yabanci, g_tr = v["giris"]
-            st.session_state.diyalog.append({"rol": "Partner", "metin": f"{g_yabanci}\n\n🇹🇷 ({g_tr})"})
-            st.session_state.hedef_ses = g_yabanci
+            s.diyalog.append(
+                {
+                    "rol": "Partner",
+                    "metin": f"{g_yabanci}\n\n🇹🇷 ({g_tr})",
+                    "ses": g_yabanci,
+                }
+            )
+            s.hedef_ses = g_yabanci
 
-        for m in st.session_state.diyalog:
-            st.chat_message("assistant" if m["rol"] == "Partner" else "user").markdown(f"{m['rol']}: {m['metin']}")
+        for m in s.diyalog:
+            rol = "assistant" if m["rol"] == "Partner" else "user"
+            st.chat_message(rol).markdown(f"**{m['rol']}:** {m['metin']}")
 
-        if st.session_state.hedef_ses:
-            ses_cal(st.session_state.hedef_ses, kod, 0.9)
-            st.session_state.hedef_ses = ""
+        son_partner = s.diyalog[-1]
+        dinle = st.button("🔊 Sohbet Yanıtını Dinle")
 
-        if st.session_state.yorum and "Koçun Önerisi" in st.session_state.yorum:
-            st.info(st.session_state.yorum)
+        if s.hedef_ses or dinle:
+            okunacak = (
+                s.hedef_ses
+                or son_partner.get("ses")
+                or son_partner["metin"].split("\n\n", 1)[0]
+            )
+            s.hedef_ses = ""
+            ses_cal(okunacak, kod, 0.9)
+
+        if s.sohbet_yorum:
+            st.info(s.sohbet_yorum)
 
         if api_key:
-            ses = st.audio_input(f"🎤 {ad} cevap ver (Mikrofona bas):", key=f"sim_{st.session_state.sayac}")
-            if ses is not None:
-                son_mesaj = st.session_state.diyalog[-1]["metin"]
-                talimat = (
-                    f"Sen {isim} ({seviye}) ile '{alan}' alanında '{st.session_state.konu}' konusunda sohbet eden bir {ad} partneri ve dil koçusun. "
-                    f"Son mesajın: '{son_mesaj}'. Cevabı dinle ve şu formatta yanıt ver: "
-                    f"KOC: <{isim}'nin cümlesini daha akıcı yapan Türkçe kısa öneri> | "
-                    f"PARTNER: <{ad} olarak konuyu sürdüren doğal devam cümlesi/sorusu> | "
-                    f"CEVIRI: <PARTNER cümlesinin birebir Türkçe çevirisi>"
-                )
-                with st.spinner("Dinleniyor..."):
-                    metin = guvenli_gemini(api_key, [types.Part.from_bytes(data=ses.read(), mime_type="audio/wav"), talimat])
-                if not metin:
-                    st.warning("⏳ Sunucu yoğun, birkaç saniye bekleyip tekrar deneyin.")
-                    st.stop()
+            talimat = (
+                f"Sen {isim} ({seviye}) ile '{alan}' alanında '{s.konu}' konusunda "
+                f"sohbet eden bir {ad} partneri ve dil koçusun. "
+                f"Son mesajın: {son_partner['metin']}\n"
+                "Öğrencinin sesini dinle ve yalnızca şu biçimde yanıt ver: "
+                "KOC: Türkçe kısa öneri | "
+                f"PARTNER: {ad} dilinde doğal bir yanıt veya soru | "
+                "CEVIRI: partner yanıtının Türkçe çevirisi. "
+                "Ses anlaşılmadıysa cevabı uydurma; öğrenciden tekrar etmesini iste."
+            )
+            if alan == ALANLAR[1]:
+                talimat += " Yalnızca dil alıştırması yap; tanı, tedavi veya doz önerisi verme."
 
+            metin = sesli_yanit(
+                f"🎤 {ad} cevap ver (Mikrofona bas):", "sim", talimat, "Dinleniyor..."
+            )
+
+            if metin is not None:
                 koc = parca_al(metin, "KOC:")
                 partner = parca_al(metin, "PARTNER:")
                 ceviri = parca_al(metin, "CEVIRI:")
-                if not partner:
-                    st.warning("⏳ Yanıt tam okunamadı, tekrar dene.")
-                    st.stop()
 
-                partner_tam = f"{partner}\n\n🇹🇷 ({ceviri})" if ceviri else partner
-                st.session_state.diyalog.append({"rol": f"{isim} (Sen)", "metin": "🎤 (Sesli yanıt)"})
-                st.session_state.diyalog.append({"rol": "Partner", "metin": partner_tam})
-                st.session_state.yorum = f"💡 Koçun Önerisi: {koc}"
-                st.session_state.hedef_ses = partner
-                st.session_state.sayac += 1
+                if not partner:
+                    s.hata = "Sohbet yanıtı okunamadı. Lütfen tekrar dene."
+                else:
+                    partner_tam = f"{partner}\n\n🇹🇷 ({ceviri})" if ceviri else partner
+                    s.diyalog.extend(
+                        [
+                            {"rol": f"{isim} (Sen)", "metin": "🎤 (Sesli yanıt)"},
+                            {"rol": "Partner", "metin": partner_tam, "ses": partner},
+                        ]
+                    )
+                    s.sohbet_yorum = f"💡 **Koçun Önerisi:** {koc}" if koc else ""
+                    s.hedef_ses = partner
+
                 st.rerun()
         else:
-            st.warning("👈 Sohbet için sol menüye API anahtarını yapıştır.")
+            st.warning("👈 Sohbet için sol menüden Gemini API anahtarını gir.")
